@@ -53,6 +53,10 @@ const PALETTES = {
   solar: ['#ff4d1f', '#ffd166', '#ff3f91'],
   nocturne: ['#325dff', '#a855f7', '#22d3ee'],
 };
+const PALETTE_ORDER = ['aurora', 'solar', 'nocturne'];
+const PALETTE_COLORS = Object.fromEntries(
+  Object.entries(PALETTES).map(([name, colors]) => [name, colors.map((color) => new THREE.Color(color))])
+);
 
 const state = {
   notes: ['off', 'off', 'off'],
@@ -62,7 +66,7 @@ const state = {
   trace: 8,
   breath: 24,
   flow: 46,
-  palette: 'aurora',
+  palette: 'auto',
   autoRotate: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
   speed: 24,
   viewMode: 'free',
@@ -150,6 +154,8 @@ let cameraTransition = null;
 let audioContext = null;
 let masterGain = null;
 let synthVoices = [];
+let autoPaletteStarted = performance.now();
+const paletteScratch = [new THREE.Color(), new THREE.Color(), new THREE.Color()];
 
 class HarmonicCurve extends THREE.Curve {
   constructor(frequencies, trace, phases) {
@@ -239,7 +245,7 @@ function buildSculpture() {
   const segments = Math.min(2200, state.trace * 170);
   const closesCleanly = activeCurve.getPoint(0).distanceTo(activeCurve.getPoint(1)) < 0.002;
   const geometry = new THREE.TubeGeometry(activeCurve, segments, 0.0185, 12, closesCleanly);
-  const palette = PALETTES[state.palette];
+  const palette = PALETTES[state.palette] || PALETTES.aurora;
   const material = new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
@@ -567,19 +573,38 @@ document.querySelectorAll('[data-view]').forEach((button) => button.addEventList
 document.querySelectorAll('[data-palette]').forEach((button) => {
   button.addEventListener('click', () => {
     state.palette = button.dataset.palette;
+    if (state.palette === 'auto') autoPaletteStarted = performance.now();
     document.querySelectorAll('[data-palette]').forEach((item) => {
       const active = item === button;
       item.classList.toggle('active', active);
       item.setAttribute('aria-pressed', String(active));
     });
     if (!sculpture) return;
-    const palette = PALETTES[state.palette];
-    sculpture.material.uniforms.uColorA.value.set(palette[0]);
-    sculpture.material.uniforms.uColorB.value.set(palette[1]);
-    sculpture.material.uniforms.uColorC.value.set(palette[2]);
-    energyNodes.forEach((node, index) => node.material.color.set(palette[index]));
   });
 });
+
+function updatePalette(now) {
+  if (!sculpture) return;
+  if (state.palette === 'auto') {
+    const secondsPerPalette = 14;
+    const cursor = ((now - autoPaletteStarted) / 1000) / secondsPerPalette;
+    const fromIndex = Math.floor(cursor) % PALETTE_ORDER.length;
+    const toIndex = (fromIndex + 1) % PALETTE_ORDER.length;
+    const localProgress = cursor - Math.floor(cursor);
+    const blend = localProgress * localProgress * (3 - 2 * localProgress);
+    const from = PALETTE_COLORS[PALETTE_ORDER[fromIndex]];
+    const to = PALETTE_COLORS[PALETTE_ORDER[toIndex]];
+    paletteScratch.forEach((color, index) => color.lerpColors(from[index], to[index], blend));
+  } else {
+    const target = PALETTE_COLORS[state.palette];
+    paletteScratch.forEach((color, index) => color.copy(target[index]));
+  }
+  const ease = state.palette === 'auto' ? 0.08 : 0.055;
+  sculpture.material.uniforms.uColorA.value.lerp(paletteScratch[0], ease);
+  sculpture.material.uniforms.uColorB.value.lerp(paletteScratch[1], ease);
+  sculpture.material.uniforms.uColorC.value.lerp(paletteScratch[2], ease);
+  energyNodes.forEach((node, index) => node.material.color.lerp(paletteScratch[index], ease));
+}
 
 document.getElementById('reset-view').addEventListener('click', () => {
   if (state.viewMode !== 'free') setViewMode('free');
@@ -629,6 +654,7 @@ function animate(now) {
     return false;
   });
   if (sculpture && activeCurve) {
+    updatePalette(now);
     sculpture.material.uniforms.uTime.value = now / 1000;
     sculpture.material.uniforms.uFlow.value = state.flow / 100;
     const revealProgress = Math.min((now - revealStarted) / 920, 1);

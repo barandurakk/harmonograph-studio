@@ -23,6 +23,7 @@ pnpm build
 - Move through Gravity, Suspended, and Shadow journeys with tension, color, and home stages designed for smooth voice leading.
 - Start from the minor, major, dominant, or open-voicing presets.
 - Shape the curve with trace length, animated breath, flowing shader light, and selectable color palettes.
+- Leave the palette on Auto to slowly crossfade Aurora → Solar → Night, or choose a fixed palette manually.
 - Pause/resume automatic rotation and set its speed.
 - Lock the camera to X, Y, or Z for exact 2D projections, then return to free orbit.
 - Unmute a soft Web Audio synth whose three voices follow the same pure note ratios; each axis voice can also be muted independently.
