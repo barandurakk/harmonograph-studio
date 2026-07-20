@@ -41,17 +41,17 @@
         </div>
         <div class="voice-row voice-x">
           <span class="voice-axis">X</span>
-          <span class="voice-note" id="voice-note-x">Root</span>
+          <span class="voice-note" id="voice-note-x">No signal</span>
           <button class="voice-toggle active" data-voice="0" type="button" role="switch" aria-checked="true" aria-label="Toggle X voice"><i></i></button>
         </div>
         <div class="voice-row voice-y">
           <span class="voice-axis">Y</span>
-          <span class="voice-note" id="voice-note-y">Major 3rd</span>
+          <span class="voice-note" id="voice-note-y">No signal</span>
           <button class="voice-toggle active" data-voice="1" type="button" role="switch" aria-checked="true" aria-label="Toggle Y voice"><i></i></button>
         </div>
         <div class="voice-row voice-z">
           <span class="voice-axis">Z</span>
-          <span class="voice-note" id="voice-note-z">Fifth</span>
+          <span class="voice-note" id="voice-note-z">No signal</span>
           <button class="voice-toggle active" data-voice="2" type="button" role="switch" aria-checked="true" aria-label="Toggle Z voice"><i></i></button>
         </div>
         <label class="sound-level" for="volume"><span>LEVEL <b id="volume-value">−5 dB</b></span><input id="volume" type="range" min="0" max="100" step="1" value="58" /></label>
@@ -61,7 +61,7 @@
         <div class="panel-heading">
           <div>
             <p class="kicker">CURRENT VOICING</p>
-            <h2 id="chord-name">Root · Major 3rd · Fifth</h2>
+            <h2 id="chord-name">No notes · 0D</h2>
           </div>
           <button class="icon-button" id="collapse-panel" type="button" aria-label="Collapse controls" aria-expanded="true">
             <span></span><span></span>
@@ -70,29 +70,20 @@
 
         <div class="panel-body">
           <div class="ratio-readout" aria-live="polite">
-            <span id="ratio-readout">1 : 5/4 : 3/2</span>
+            <span id="ratio-readout">— : — : —</span>
             <span>frequency ratio</span>
           </div>
 
-          <div class="section-label"><span>MAP THE NOTES</span><span>AXIS</span></div>
-          <div class="axis-control axis-x">
-            <label for="note-x"><b>X</b><span>horizontal</span></label>
-            <select id="note-x" aria-label="Note mapped to X axis"></select>
+          <div class="section-label"><span>HARMONIC JOURNEY</span><span id="journey-name">GRAVITY</span></div>
+          <div class="journey-row" aria-label="Harmonic journeys">
+            <button class="active" data-journey="gravity" type="button" aria-pressed="true">GRAVITY</button>
+            <button data-journey="suspended" type="button" aria-pressed="false">SUSPEND</button>
+            <button data-journey="shadow" type="button" aria-pressed="false">SHADOW</button>
           </div>
-          <div class="axis-control axis-y">
-            <label for="note-y"><b>Y</b><span>vertical</span></label>
-            <select id="note-y" aria-label="Note mapped to Y axis"></select>
-          </div>
-          <div class="axis-control axis-z">
-            <label for="note-z"><b>Z</b><span>depth</span></label>
-            <select id="note-z" aria-label="Note mapped to Z axis"></select>
-          </div>
-
-          <div class="preset-row" aria-label="Voicing presets">
-            <button data-preset="minor" type="button">MINOR</button>
-            <button data-preset="major" class="active" type="button">MAJOR</button>
-            <button data-preset="dominant" type="button">DOM 7</button>
-            <button data-preset="open" type="button">OPEN</button>
+          <div class="stage-row" aria-label="Journey stages">
+            <button data-stage="0" type="button"><b>Ⅰ</b><span>TENSION</span></button>
+            <button data-stage="1" type="button"><b>Ⅱ</b><span>COLOR</span></button>
+            <button data-stage="2" type="button"><b>Ⅲ</b><span>HOME</span></button>
           </div>
 
           <div class="rule"></div>
@@ -141,6 +132,27 @@
         <span><i class="x"></i>X</span><span><i class="y"></i>Y</span><span><i class="z"></i>Z</span>
       </div>
 
+      <section class="keyboard-surface" aria-label="One octave keyboard">
+        <div class="keyboard-heading">
+          <span><b>PLAY</b> · FIXED TO C</span>
+          <span id="keyboard-count">0 / 3 VOICES</span>
+        </div>
+        <div class="piano" role="group" aria-label="C chromatic octave">
+          <button class="piano-key white" data-note="root" type="button" aria-pressed="false" aria-label="C, root"><b>C</b><small>1</small><i></i></button>
+          <button class="piano-key white" data-note="ninth" type="button" aria-pressed="false" aria-label="D, second"><b>D</b><small>2</small><i></i></button>
+          <button class="piano-key white" data-note="major3" type="button" aria-pressed="false" aria-label="E, major third"><b>E</b><small>3</small><i></i></button>
+          <button class="piano-key white" data-note="fourth" type="button" aria-pressed="false" aria-label="F, fourth"><b>F</b><small>4</small><i></i></button>
+          <button class="piano-key white" data-note="fifth" type="button" aria-pressed="false" aria-label="G, fifth"><b>G</b><small>5</small><i></i></button>
+          <button class="piano-key white" data-note="thirteenth" type="button" aria-pressed="false" aria-label="A, sixth"><b>A</b><small>6</small><i></i></button>
+          <button class="piano-key white" data-note="major7" type="button" aria-pressed="false" aria-label="B, major seventh"><b>B</b><small>7</small><i></i></button>
+          <button class="piano-key black sharp-c" data-note="flat9" type="button" aria-pressed="false" aria-label="C sharp, flat second"><b>C♯</b><small>♭2</small><i></i></button>
+          <button class="piano-key black sharp-d" data-note="minor3" type="button" aria-pressed="false" aria-label="D sharp, minor third"><b>D♯</b><small>♭3</small><i></i></button>
+          <button class="piano-key black sharp-f" data-note="tritone" type="button" aria-pressed="false" aria-label="F sharp, tritone"><b>F♯</b><small>♯4</small><i></i></button>
+          <button class="piano-key black sharp-g" data-note="flat6" type="button" aria-pressed="false" aria-label="G sharp, flat sixth"><b>G♯</b><small>♭6</small><i></i></button>
+          <button class="piano-key black sharp-a" data-note="dom7" type="button" aria-pressed="false" aria-label="A sharp, flat seventh"><b>A♯</b><small>♭7</small><i></i></button>
+        </div>
+      </section>
+
       <nav class="view-dock" aria-label="Camera projection">
         <span class="view-label">PROJECTION</span>
         <div class="view-options">
@@ -154,7 +166,7 @@
 
       <footer>
         <span>PURE RATIOS / CONTINUOUS TIME</span>
-        <span id="equation">x(t) = sin(t) · y(t) = sin(5/4t + φ) · z(t) = sin(3/2t + ψ)</span>
+        <span id="equation">x(t) = 0 · y(t) = 0 · z(t) = 0</span>
       </footer>
     </main>
     <script type="module" src="/src/main.js"></script>

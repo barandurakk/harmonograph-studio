@@ -18,7 +18,9 @@ pnpm build
 ## Controls
 
 - Map root, minor/major third, fifth, dominant seventh, ninth, flat ninth, or thirteenth to any of the X/Y/Z axes.
-- Clear any axis to reduce the form from 3D to 2D or 1D; at least one axis always remains active.
+- Clear selected keys to reduce the form from 3D to 2D, 1D, or the empty state.
+- Play a fixed-C chromatic octave keyboard: selected keys fill X/Y/Z, toggling a key clears it, and a fourth note replaces the oldest voice.
+- Move through Gravity, Suspended, and Shadow journeys with tension, color, and home stages designed for smooth voice leading.
 - Start from the minor, major, dominant, or open-voicing presets.
 - Shape the curve with trace length, animated breath, flowing shader light, and selectable color palettes.
 - Pause/resume automatic rotation and set its speed.

@@ -10,18 +10,42 @@ const NOTES = {
   root: { label: '1 — Root', short: 'Root', ratio: 1, fraction: '1' },
   minor3: { label: '♭3 — Minor 3rd', short: 'Minor 3rd', ratio: 6 / 5, fraction: '6/5' },
   major3: { label: '3 — Major 3rd', short: 'Major 3rd', ratio: 5 / 4, fraction: '5/4' },
+  fourth: { label: '4 — Perfect 4th', short: 'Fourth', ratio: 4 / 3, fraction: '4/3' },
+  tritone: { label: '♯4 — Tritone', short: 'Tritone', ratio: 45 / 32, fraction: '45/32' },
   fifth: { label: '5 — Perfect 5th', short: 'Fifth', ratio: 3 / 2, fraction: '3/2' },
+  flat6: { label: '♭6 — Minor 6th', short: 'Flat 6th', ratio: 8 / 5, fraction: '8/5' },
   dom7: { label: '♭7 — Dominant 7th', short: 'Dominant 7th', ratio: 7 / 4, fraction: '7/4' },
+  major7: { label: '7 — Major 7th', short: 'Major 7th', ratio: 15 / 8, fraction: '15/8' },
   ninth: { label: '9 — Major 9th', short: 'Ninth', ratio: 9 / 8, fraction: '9/8' },
   flat9: { label: '♭9 — Minor 9th', short: 'Flat 9th', ratio: 16 / 15, fraction: '16/15' },
   thirteenth: { label: '13 — Major 13th', short: 'Thirteenth', ratio: 5 / 3, fraction: '5/3' },
 };
 
-const PRESETS = {
-  minor: ['root', 'minor3', 'fifth'],
-  major: ['root', 'major3', 'fifth'],
-  dominant: ['root', 'dom7', 'ninth'],
-  open: ['root', 'fifth', 'thirteenth'],
+const JOURNEYS = {
+  gravity: {
+    label: 'GRAVITY',
+    stages: [
+      ['major7', 'ninth', 'fourth'],
+      ['major7', 'major3', 'fifth'],
+      ['root', 'major3', 'fifth'],
+    ],
+  },
+  suspended: {
+    label: 'SUSPENDED',
+    stages: [
+      ['root', 'fourth', 'fifth'],
+      ['root', 'ninth', 'fifth'],
+      ['root', 'major3', 'fifth'],
+    ],
+  },
+  shadow: {
+    label: 'SHADOW',
+    stages: [
+      ['root', 'flat9', 'fifth'],
+      ['root', 'minor3', 'fifth'],
+      ['root', 'major3', 'fifth'],
+    ],
+  },
 };
 
 const PALETTES = {
@@ -31,7 +55,10 @@ const PALETTES = {
 };
 
 const state = {
-  notes: [...PRESETS.major],
+  notes: ['off', 'off', 'off'],
+  selectionOrder: [],
+  journey: 'gravity',
+  journeyStage: null,
   trace: 8,
   breath: 24,
   flow: 46,
@@ -117,6 +144,8 @@ scene.add(stars);
 let sculpture;
 let activeCurve;
 let energyNodes = [];
+let retiringSculptures = [];
+let revealStarted = 0;
 let cameraTransition = null;
 let audioContext = null;
 let masterGain = null;
@@ -160,11 +189,14 @@ const tubeFragmentShader = `
   uniform vec3 uColorA;
   uniform vec3 uColorB;
   uniform vec3 uColorC;
+  uniform float uReveal;
+  uniform float uOpacity;
   varying vec2 vUv;
   varying vec3 vNormalView;
   varying vec3 vViewDirection;
 
   void main() {
+    if (vUv.x > uReveal) discard;
     float phase = vUv.x * 12.56637 - uTime * uFlow * 0.75;
     float blendA = 0.5 + 0.5 * sin(phase);
     float blendB = 0.5 + 0.5 * sin(phase + 2.0944);
@@ -176,25 +208,32 @@ const tubeFragmentShader = `
     float facing = abs(dot(normalize(vNormalView), normalize(vViewDirection)));
     float edgeSoftness = smoothstep(0.04, 0.32, facing);
     float light = 0.48 + slowWash * 0.22 + movingBand * (0.7 + uFlow * 0.55);
-    vec3 color = spectral * light * (0.72 + 0.28 * edgeSoftness);
-    gl_FragColor = vec4(color, 1.0);
+    float revealHead = 1.0 - smoothstep(0.0, 0.022, abs(vUv.x - uReveal));
+    vec3 color = spectral * light * (0.72 + 0.28 * edgeSoftness) + vec3(revealHead * 0.8);
+    gl_FragColor = vec4(color, uOpacity);
   }
 `;
 
 function buildSculpture() {
   if (sculpture) {
-    field.remove(sculpture);
-    sculpture.geometry.dispose();
-    sculpture.material.dispose();
+    sculpture.material.transparent = true;
+    sculpture.material.depthWrite = false;
+    sculpture.material.needsUpdate = true;
+    retiringSculptures.push({ mesh: sculpture, started: performance.now() });
     energyNodes.forEach((node) => {
       field.remove(node);
       node.geometry.dispose();
       node.material.dispose();
     });
     energyNodes = [];
+    sculpture = null;
   }
 
   const frequencies = state.notes.map((key) => NOTES[key].ratio);
+  if (frequencies.every((frequency) => frequency === 0)) {
+    activeCurve = null;
+    return;
+  }
   const phases = [0, Math.PI * 0.5, Math.PI * 0.25];
   activeCurve = new HarmonicCurve(frequencies, state.trace, phases);
   const segments = Math.min(2200, state.trace * 170);
@@ -208,6 +247,8 @@ function buildSculpture() {
       uColorA: { value: new THREE.Color(palette[0]) },
       uColorB: { value: new THREE.Color(palette[1]) },
       uColorC: { value: new THREE.Color(palette[2]) },
+      uReveal: { value: 0 },
+      uOpacity: { value: 1 },
     },
     vertexShader: tubeVertexShader,
     fragmentShader: tubeFragmentShader,
@@ -217,6 +258,7 @@ function buildSculpture() {
   });
   sculpture = new THREE.Mesh(geometry, material);
   field.add(sculpture);
+  revealStarted = performance.now();
 
   energyNodes = palette.map((color, index) => {
     const node = new THREE.Mesh(
@@ -285,7 +327,7 @@ function ensureAudio() {
     panner.connect(reverb);
     base.start();
     overtone.start();
-    return { base, overtone, gain: voiceGain, overtoneGain, filter };
+    return { base, overtone, gain: voiceGain, overtoneGain, filter, noteKey };
   });
   updateSynthFrequencies(true);
 }
@@ -294,44 +336,100 @@ function updateSynthFrequencies(immediate = false) {
   if (!audioContext || synthVoices.length === 0) return;
   const now = audioContext.currentTime;
   state.notes.forEach((noteKey, axis) => {
-    const frequency = 110 * NOTES[noteKey].ratio;
+    const frequency = 130.8128 * NOTES[noteKey].ratio;
     const voice = synthVoices[axis];
     const audible = NOTES[noteKey].ratio > 0 && state.voicesOn[axis];
-    voice.gain.gain.setTargetAtTime(audible ? VOICE_GAIN : 0, now, 0.06);
-    if (frequency === 0) return;
-    if (immediate) {
+    const enteringFromSilence = voice.noteKey === 'off' && noteKey !== 'off';
+    if (frequency > 0 && (immediate || enteringFromSilence)) {
       voice.base.frequency.setValueAtTime(frequency, now);
       voice.overtone.frequency.setValueAtTime(frequency * 2, now);
-    } else {
+    } else if (frequency > 0) {
       voice.base.frequency.setTargetAtTime(frequency, now, 0.12);
       voice.overtone.frequency.setTargetAtTime(frequency * 2, now, 0.12);
     }
+    voice.gain.gain.setTargetAtTime(audible ? VOICE_GAIN : 0, now, enteringFromSilence ? 0.16 : 0.08);
+    voice.noteKey = noteKey;
   });
 }
 
-const selectEls = ['note-x', 'note-y', 'note-z'].map((id) => document.getElementById(id));
-selectEls.forEach((select, axis) => {
-  Object.entries(NOTES).forEach(([key, note]) => select.add(new Option(note.label, key)));
-  select.value = state.notes[axis];
-  select.addEventListener('change', () => {
-    state.notes[axis] = select.value;
-    document.querySelectorAll('[data-preset]').forEach((button) => button.classList.remove('active'));
-    refresh();
+function updateKeyboard() {
+  document.querySelectorAll('[data-note]').forEach((key) => {
+    const axis = state.notes.indexOf(key.dataset.note);
+    const selected = axis >= 0;
+    key.classList.toggle('selected', selected);
+    key.classList.toggle('axis-x', axis === 0);
+    key.classList.toggle('axis-y', axis === 1);
+    key.classList.toggle('axis-z', axis === 2);
+    key.setAttribute('aria-pressed', String(selected));
+    key.querySelector('i').textContent = selected ? ['X', 'Y', 'Z'][axis] : '';
   });
-});
+  const count = state.notes.filter((note) => note !== 'off').length;
+  document.getElementById('keyboard-count').textContent = `${count} / 3 VOICES`;
+}
 
-function updateClearAvailability() {
-  const activeAxes = state.notes.filter((key) => key !== 'off').length;
-  selectEls.forEach((select, axis) => {
-    const clearOption = select.querySelector('option[value="off"]');
-    clearOption.disabled = activeAxes === 1 && state.notes[axis] !== 'off';
+function clearJourneySelection() {
+  state.journey = null;
+  state.journeyStage = null;
+  document.getElementById('journey-name').textContent = 'CUSTOM';
+  document.querySelectorAll('[data-journey], [data-stage]').forEach((button) => {
+    button.classList.remove('active');
+    button.setAttribute('aria-pressed', 'false');
   });
+}
+
+function wakeSoundFromInstrument() {
+  if (!audioContext) setSound(true);
+}
+
+function strikeKey(key) {
+  key.classList.remove('struck');
+  void key.offsetWidth;
+  key.classList.add('struck');
+}
+
+function toggleKeyboardNote(noteKey, keyElement) {
+  wakeSoundFromInstrument();
+  const existingAxis = state.notes.indexOf(noteKey);
+  if (existingAxis >= 0) {
+    state.notes[existingAxis] = 'off';
+    state.selectionOrder = state.selectionOrder.filter((axis) => axis !== existingAxis);
+  } else {
+    let axis = state.notes.indexOf('off');
+    if (axis < 0) axis = state.selectionOrder.shift();
+    state.notes[axis] = noteKey;
+    state.selectionOrder = state.selectionOrder.filter((item) => item !== axis);
+    state.selectionOrder.push(axis);
+  }
+  clearJourneySelection();
+  strikeKey(keyElement);
+  refresh();
+}
+
+function applyJourneyStage(journeyKey, stageIndex) {
+  wakeSoundFromInstrument();
+  state.journey = journeyKey;
+  state.journeyStage = stageIndex;
+  state.notes = [...JOURNEYS[journeyKey].stages[stageIndex]];
+  state.selectionOrder = [0, 1, 2];
+  document.getElementById('journey-name').textContent = JOURNEYS[journeyKey].label;
+  document.querySelectorAll('[data-journey]').forEach((button) => {
+    const active = button.dataset.journey === journeyKey;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  });
+  document.querySelectorAll('[data-stage]').forEach((button) => {
+    const active = Number(button.dataset.stage) === stageIndex;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  });
+  refresh();
 }
 
 function updateReadouts() {
   const selected = state.notes.map((key) => NOTES[key]);
   const sounding = selected.filter((note) => note.ratio > 0);
-  document.getElementById('chord-name').textContent = `${sounding.map((n) => n.short).join(' · ')} · ${sounding.length}D`;
+  const voicingName = sounding.length ? sounding.map((n) => n.short).join(' · ') : 'No notes';
+  document.getElementById('chord-name').textContent = `${voicingName} · ${sounding.length}D`;
   document.getElementById('ratio-readout').textContent = selected.map((n) => n.fraction).join(' : ');
   const terms = selected.map((note, axis) => note.ratio === 0 ? `${['x', 'y', 'z'][axis]}(t) = 0` : `${['x', 'y', 'z'][axis]}(t) = sin(${note.fraction}t${axis === 1 ? ' + φ' : axis === 2 ? ' + ψ' : ''})`);
   document.getElementById('equation').textContent = terms.join(' · ');
@@ -342,7 +440,7 @@ function updateReadouts() {
     voiceButton.disabled = !available;
     voiceButton.classList.toggle('unavailable', !available);
   });
-  updateClearAvailability();
+  updateKeyboard();
 }
 
 function refresh() {
@@ -351,13 +449,14 @@ function refresh() {
   updateSynthFrequencies();
 }
 
-document.querySelectorAll('[data-preset]').forEach((button) => {
-  button.addEventListener('click', () => {
-    state.notes = [...PRESETS[button.dataset.preset]];
-    selectEls.forEach((select, i) => { select.value = state.notes[i]; });
-    document.querySelectorAll('[data-preset]').forEach((item) => item.classList.toggle('active', item === button));
-    refresh();
-  });
+document.querySelectorAll('[data-note]').forEach((key) => key.addEventListener('click', () => toggleKeyboardNote(key.dataset.note, key)));
+
+document.querySelectorAll('[data-journey]').forEach((button) => {
+  button.addEventListener('click', () => applyJourneyStage(button.dataset.journey, 0));
+});
+
+document.querySelectorAll('[data-stage]').forEach((button) => {
+  button.addEventListener('click', () => applyJourneyStage(state.journey || 'gravity', Number(button.dataset.stage)));
 });
 
 function bindRange(id, key, outputId, suffix, rebuild = false) {
@@ -518,9 +617,22 @@ function animate(now) {
     field.rotation.x += delta * velocity * 0.18;
   }
   stars.rotation.y -= delta * 0.002;
+  retiringSculptures = retiringSculptures.filter(({ mesh, started }) => {
+    const progress = Math.min((now - started) / 680, 1);
+    mesh.material.uniforms.uTime.value = now / 1000;
+    mesh.material.uniforms.uOpacity.value = 1 - progress;
+    mesh.scale.multiplyScalar(1 + delta * 0.035);
+    if (progress < 1) return true;
+    field.remove(mesh);
+    mesh.geometry.dispose();
+    mesh.material.dispose();
+    return false;
+  });
   if (sculpture && activeCurve) {
     sculpture.material.uniforms.uTime.value = now / 1000;
     sculpture.material.uniforms.uFlow.value = state.flow / 100;
+    const revealProgress = Math.min((now - revealStarted) / 920, 1);
+    sculpture.material.uniforms.uReveal.value = 1 - Math.pow(1 - revealProgress, 3);
     const breathAmount = (state.breath / 100) * (state.soundOn ? 0.028 : 0.018);
     const breathingScale = 1 + Math.sin(now * 0.00115) * breathAmount;
     sculpture.scale.setScalar(breathingScale);
