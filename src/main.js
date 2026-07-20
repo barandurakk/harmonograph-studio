@@ -1,0 +1,501 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import './style.css';
+
+const NOTES = {
+  off: { label: 'Ø — Clear axis', short: 'No signal', ratio: 0, fraction: '—' },
+  root: { label: '1 — Root', short: 'Root', ratio: 1, fraction: '1' },
+  minor3: { label: '♭3 — Minor 3rd', short: 'Minor 3rd', ratio: 6 / 5, fraction: '6/5' },
+  major3: { label: '3 — Major 3rd', short: 'Major 3rd', ratio: 5 / 4, fraction: '5/4' },
+  fifth: { label: '5 — Perfect 5th', short: 'Fifth', ratio: 3 / 2, fraction: '3/2' },
+  dom7: { label: '♭7 — Dominant 7th', short: 'Dominant 7th', ratio: 7 / 4, fraction: '7/4' },
+  ninth: { label: '9 — Major 9th', short: 'Ninth', ratio: 9 / 8, fraction: '9/8' },
+  flat9: { label: '♭9 — Minor 9th', short: 'Flat 9th', ratio: 16 / 15, fraction: '16/15' },
+  thirteenth: { label: '13 — Major 13th', short: 'Thirteenth', ratio: 5 / 3, fraction: '5/3' },
+};
+
+const PRESETS = {
+  minor: ['root', 'minor3', 'fifth'],
+  major: ['root', 'major3', 'fifth'],
+  dominant: ['root', 'dom7', 'ninth'],
+  open: ['root', 'fifth', 'thirteenth'],
+};
+
+const state = {
+  notes: [...PRESETS.major],
+  trace: 8,
+  texture: 32,
+  breath: 24,
+  autoRotate: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  speed: 24,
+  viewMode: 'free',
+  wasAutoRotate: true,
+  soundOn: false,
+  voicesOn: [true, true, true],
+  volume: 58,
+};
+
+const VOICE_GAIN = 0.085;
+
+const canvas = document.querySelector('#scene');
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x050507, 0.055);
+
+const camera = new THREE.PerspectiveCamera(34, innerWidth / innerHeight, 0.1, 100);
+const defaultCamera = new THREE.Vector3(5.8, 3.5, 7.8);
+camera.position.copy(defaultCamera);
+const defaultCameraUp = new THREE.Vector3(0, 1, 0);
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.setClearColor(0x050507, 0);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.72, 0.62, 0.25);
+composer.addPass(bloom);
+
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.dampingFactor = 0.055;
+controls.enablePan = false;
+controls.minDistance = 4.6;
+controls.maxDistance = 16;
+controls.target.set(0, 0, 0);
+
+const field = new THREE.Group();
+field.position.x = innerWidth > 900 ? 0.75 : 0;
+scene.add(field);
+
+scene.add(new THREE.HemisphereLight(0xc9ecff, 0x1f0d25, 1.25));
+const keyLight = new THREE.PointLight(0xffc2a3, 16, 14, 2);
+keyLight.position.set(3.4, 4.6, 4.8);
+scene.add(keyLight);
+const rimLight = new THREE.PointLight(0x69e8ff, 20, 13, 2);
+rimLight.position.set(-4.5, -1.6, 2.4);
+scene.add(rimLight);
+
+const cage = new THREE.Group();
+field.add(cage);
+const ringMaterial = new THREE.MeshBasicMaterial({ color: 0x6d6a7b, transparent: true, opacity: 0.105, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
+for (let i = 0; i < 3; i++) {
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(2.65, 0.004, 3, 180), ringMaterial);
+  if (i === 0) ring.rotation.x = Math.PI / 2;
+  if (i === 1) ring.rotation.y = Math.PI / 2;
+  cage.add(ring);
+}
+
+const starCount = 420;
+const starPositions = new Float32Array(starCount * 3);
+for (let i = 0; i < starCount; i++) {
+  const r = 5 + Math.random() * 10;
+  const theta = Math.random() * Math.PI * 2;
+  const phi = Math.acos(2 * Math.random() - 1);
+  starPositions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+  starPositions[i * 3 + 1] = r * Math.cos(phi);
+  starPositions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+}
+const starGeometry = new THREE.BufferGeometry();
+starGeometry.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+const stars = new THREE.Points(starGeometry, new THREE.PointsMaterial({ color: 0xc5d0dd, size: 0.012, transparent: true, opacity: 0.38, depthWrite: false }));
+scene.add(stars);
+
+let sculpture;
+let halo;
+let trailPoints;
+let cameraTransition = null;
+let audioContext = null;
+let masterGain = null;
+let synthVoices = [];
+
+class HarmonicCurve extends THREE.Curve {
+  constructor(frequencies, trace, phases, texture, breath) {
+    super();
+    this.frequencies = frequencies;
+    this.trace = trace;
+    this.phases = phases;
+    this.texture = texture / 100;
+    this.breath = breath / 100;
+  }
+  getPoint(u, target = new THREE.Vector3()) {
+    const t = u * Math.PI * 2 * this.trace;
+    const breathing = 1 + this.breath * (0.1 * Math.sin(t * 0.12 + 0.6) + 0.045 * Math.sin(t * 0.31));
+    const envelope = (1 - 0.025 * u) * breathing;
+    const signal = (axis) => {
+      const frequency = this.frequencies[axis];
+      if (frequency === 0) return 0;
+      const phase = this.phases[axis];
+      const fundamental = Math.sin(frequency * t + phase);
+      const vocalRipple = this.texture * (
+        0.09 * Math.sin(frequency * 3 * t + phase * 0.7 + axis * 1.3) +
+        0.035 * Math.sin((frequency * 7 + 0.11) * t - phase * 0.35)
+      );
+      return (fundamental + vocalRipple) / (1 + this.texture * 0.11);
+    };
+    return target.set(signal(0), signal(1), signal(2)).multiplyScalar(2.15 * envelope);
+  }
+}
+
+function buildSculpture() {
+  if (sculpture) {
+    field.remove(sculpture, halo, trailPoints);
+    sculpture.geometry.dispose();
+    sculpture.material.dispose();
+    halo.geometry.dispose();
+    halo.material.dispose();
+    trailPoints.geometry.dispose();
+    trailPoints.material.dispose();
+  }
+
+  const frequencies = state.notes.map((key) => NOTES[key].ratio);
+  const phases = [0, Math.PI * 0.5, Math.PI * 0.25];
+  const curve = new HarmonicCurve(frequencies, state.trace, phases, state.texture, state.breath);
+  const segments = Math.min(2200, state.trace * 145 + state.texture * 2);
+  const geometry = new THREE.TubeGeometry(curve, segments, 0.023, 6, false);
+
+  const colors = [];
+  const c1 = new THREE.Color(0xff7c46);
+  const c2 = new THREE.Color(0x62e6dc);
+  const c3 = new THREE.Color(0xa185ff);
+  for (let i = 0; i <= segments; i++) {
+    const u = i / segments;
+    let color;
+    if (u < 0.5) color = c1.clone().lerp(c2, u * 2);
+    else color = c2.clone().lerp(c3, (u - 0.5) * 2);
+    for (let j = 0; j <= 6; j++) colors.push(color.r, color.g, color.b);
+  }
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+
+  const material = new THREE.MeshPhysicalMaterial({
+    vertexColors: true,
+    roughness: 0.18,
+    metalness: 0.18,
+    emissive: 0x151126,
+    emissiveIntensity: 1.25,
+    clearcoat: 1,
+    clearcoatRoughness: 0.16,
+  });
+  sculpture = new THREE.Mesh(geometry, material);
+  field.add(sculpture);
+
+  halo = new THREE.Mesh(
+    new THREE.TubeGeometry(curve, segments, 0.055, 5, false),
+    new THREE.MeshBasicMaterial({ color: 0xb78cff, transparent: true, opacity: 0.055, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  field.add(halo);
+
+  const pointGeometry = new THREE.BufferGeometry().setFromPoints(Array.from({ length: 260 }, (_, i) => curve.getPoint(i / 259)));
+  trailPoints = new THREE.Points(pointGeometry, new THREE.PointsMaterial({ color: 0xffffff, size: 0.025, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false }));
+  field.add(trailPoints);
+}
+
+function createImpulse(context, duration = 2.4, decay = 3.2) {
+  const length = Math.floor(context.sampleRate * duration);
+  const impulse = context.createBuffer(2, length, context.sampleRate);
+  for (let channel = 0; channel < 2; channel++) {
+    const data = impulse.getChannelData(channel);
+    for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, decay);
+  }
+  return impulse;
+}
+
+function ensureAudio() {
+  if (audioContext) return;
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  audioContext = new AudioContextClass();
+
+  masterGain = audioContext.createGain();
+  masterGain.gain.value = 0;
+  const compressor = audioContext.createDynamicsCompressor();
+  compressor.threshold.value = -22;
+  compressor.knee.value = 18;
+  compressor.ratio.value = 4;
+  const dry = audioContext.createGain();
+  dry.gain.value = 0.78;
+  const wet = audioContext.createGain();
+  wet.gain.value = 0.22;
+  const reverb = audioContext.createConvolver();
+  reverb.buffer = createImpulse(audioContext);
+  dry.connect(compressor);
+  reverb.connect(wet).connect(compressor);
+  compressor.connect(masterGain).connect(audioContext.destination);
+
+  synthVoices = state.notes.map((noteKey, axis) => {
+    const voiceGain = audioContext.createGain();
+    voiceGain.gain.value = state.voicesOn[axis] && NOTES[noteKey].ratio > 0 ? VOICE_GAIN : 0;
+    const filter = audioContext.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 820 + axis * 160;
+    filter.Q.value = 0.7;
+    const panner = audioContext.createStereoPanner();
+    panner.pan.value = [-0.38, 0, 0.38][axis];
+    const baseGain = audioContext.createGain();
+    baseGain.gain.value = 0.82;
+    const overtoneGain = audioContext.createGain();
+    overtoneGain.gain.value = 0.06 + (state.texture / 100) * 0.16;
+    const base = audioContext.createOscillator();
+    base.type = 'sine';
+    const overtone = audioContext.createOscillator();
+    overtone.type = 'triangle';
+    overtone.detune.value = axis === 0 ? -3 : axis === 2 ? 3 : 0;
+    base.connect(baseGain).connect(voiceGain);
+    overtone.connect(overtoneGain).connect(voiceGain);
+    voiceGain.connect(filter).connect(panner);
+    panner.connect(dry);
+    panner.connect(reverb);
+    base.start();
+    overtone.start();
+    return { base, overtone, gain: voiceGain, overtoneGain, filter };
+  });
+  updateSynthFrequencies(true);
+}
+
+function updateSynthFrequencies(immediate = false) {
+  if (!audioContext || synthVoices.length === 0) return;
+  const now = audioContext.currentTime;
+  state.notes.forEach((noteKey, axis) => {
+    const frequency = 110 * NOTES[noteKey].ratio;
+    const voice = synthVoices[axis];
+    const audible = NOTES[noteKey].ratio > 0 && state.voicesOn[axis];
+    voice.gain.gain.setTargetAtTime(audible ? VOICE_GAIN : 0, now, 0.06);
+    if (frequency === 0) return;
+    if (immediate) {
+      voice.base.frequency.setValueAtTime(frequency, now);
+      voice.overtone.frequency.setValueAtTime(frequency * 2, now);
+    } else {
+      voice.base.frequency.setTargetAtTime(frequency, now, 0.12);
+      voice.overtone.frequency.setTargetAtTime(frequency * 2, now, 0.12);
+    }
+  });
+}
+
+const selectEls = ['note-x', 'note-y', 'note-z'].map((id) => document.getElementById(id));
+selectEls.forEach((select, axis) => {
+  Object.entries(NOTES).forEach(([key, note]) => select.add(new Option(note.label, key)));
+  select.value = state.notes[axis];
+  select.addEventListener('change', () => {
+    state.notes[axis] = select.value;
+    document.querySelectorAll('[data-preset]').forEach((button) => button.classList.remove('active'));
+    refresh();
+  });
+});
+
+function updateClearAvailability() {
+  const activeAxes = state.notes.filter((key) => key !== 'off').length;
+  selectEls.forEach((select, axis) => {
+    const clearOption = select.querySelector('option[value="off"]');
+    clearOption.disabled = activeAxes === 1 && state.notes[axis] !== 'off';
+  });
+}
+
+function updateReadouts() {
+  const selected = state.notes.map((key) => NOTES[key]);
+  const sounding = selected.filter((note) => note.ratio > 0);
+  document.getElementById('chord-name').textContent = `${sounding.map((n) => n.short).join(' · ')} · ${sounding.length}D`;
+  document.getElementById('ratio-readout').textContent = selected.map((n) => n.fraction).join(' : ');
+  const terms = selected.map((note, axis) => note.ratio === 0 ? `${['x', 'y', 'z'][axis]}(t) = 0` : `${['x', 'y', 'z'][axis]}(t) = sin(${note.fraction}t${axis === 1 ? ' + φ' : axis === 2 ? ' + ψ' : ''})`);
+  document.getElementById('equation').textContent = terms.join(' · ');
+  selected.forEach((note, axis) => {
+    document.getElementById(['voice-note-x', 'voice-note-y', 'voice-note-z'][axis]).textContent = note.short;
+    const voiceButton = document.querySelector(`[data-voice="${axis}"]`);
+    const available = note.ratio > 0;
+    voiceButton.disabled = !available;
+    voiceButton.classList.toggle('unavailable', !available);
+  });
+  updateClearAvailability();
+}
+
+function refresh() {
+  updateReadouts();
+  buildSculpture();
+  updateSynthFrequencies();
+}
+
+document.querySelectorAll('[data-preset]').forEach((button) => {
+  button.addEventListener('click', () => {
+    state.notes = [...PRESETS[button.dataset.preset]];
+    selectEls.forEach((select, i) => { select.value = state.notes[i]; });
+    document.querySelectorAll('[data-preset]').forEach((item) => item.classList.toggle('active', item === button));
+    refresh();
+  });
+});
+
+function bindRange(id, key, outputId, suffix, rebuild = false) {
+  const input = document.getElementById(id);
+  const paint = () => input.style.setProperty('--fill', `${((input.value - input.min) / (input.max - input.min)) * 100}%`);
+  paint();
+  input.addEventListener('input', () => {
+    state[key] = Number(input.value);
+    paint();
+    if (outputId) document.getElementById(outputId).textContent = `${input.value}${suffix}`;
+    if (rebuild) refresh();
+  });
+}
+bindRange('trace', 'trace', 'trace-value', '×', true);
+bindRange('texture', 'texture', 'texture-value', '%', true);
+bindRange('breath', 'breath', 'breath-value', '%', true);
+bindRange('speed', 'speed', null, '', false);
+bindRange('volume', 'volume', null, '', false);
+const volumeToDb = (value) => -24 + value * 0.33;
+const dbToGain = (db) => Math.pow(10, db / 20);
+function updateVolumeReadout() {
+  const db = volumeToDb(state.volume);
+  document.getElementById('volume-value').textContent = `${db >= 0 ? '+' : '−'}${Math.abs(Math.round(db))} dB`;
+}
+function updateSynthTexture() {
+  if (!audioContext) return;
+  const now = audioContext.currentTime;
+  synthVoices.forEach((voice, axis) => {
+    voice.overtoneGain.gain.setTargetAtTime(0.06 + (state.texture / 100) * 0.16, now, 0.08);
+    voice.filter.frequency.setTargetAtTime(720 + state.texture * 8 + axis * 120, now, 0.08);
+  });
+}
+updateVolumeReadout();
+document.getElementById('texture').addEventListener('input', updateSynthTexture);
+document.getElementById('volume').addEventListener('input', () => {
+  updateVolumeReadout();
+  if (!audioContext || !masterGain || !state.soundOn) return;
+  masterGain.gain.setTargetAtTime(dbToGain(volumeToDb(state.volume)), audioContext.currentTime, 0.08);
+});
+
+const soundToggle = document.getElementById('sound-toggle');
+const soundState = document.getElementById('sound-state');
+function setSound(active) {
+  if (active) {
+    ensureAudio();
+    audioContext.resume().catch(() => {});
+  }
+  state.soundOn = active;
+  soundToggle.classList.toggle('active', active);
+  soundToggle.setAttribute('aria-checked', String(active));
+  soundState.textContent = active ? 'SOUND ON' : 'MUTED';
+  if (masterGain) masterGain.gain.setTargetAtTime(active ? dbToGain(volumeToDb(state.volume)) : 0, audioContext.currentTime, 0.12);
+}
+soundToggle.addEventListener('click', () => setSound(!state.soundOn));
+
+document.querySelectorAll('[data-voice]').forEach((button) => {
+  button.addEventListener('click', () => {
+    const axis = Number(button.dataset.voice);
+    if (state.notes[axis] === 'off') return;
+    state.voicesOn[axis] = !state.voicesOn[axis];
+    button.classList.toggle('active', state.voicesOn[axis]);
+    button.setAttribute('aria-checked', String(state.voicesOn[axis]));
+    if (audioContext && synthVoices[axis]) synthVoices[axis].gain.gain.setTargetAtTime(state.voicesOn[axis] ? VOICE_GAIN : 0, audioContext.currentTime, 0.06);
+  });
+});
+
+const rotateToggle = document.getElementById('rotate-toggle');
+const motionState = document.getElementById('motion-state');
+function setRotation(active) {
+  if (state.viewMode !== 'free' && active) return;
+  state.autoRotate = active;
+  rotateToggle.classList.toggle('active', active);
+  rotateToggle.setAttribute('aria-checked', String(active));
+  motionState.textContent = active ? 'Flowing slowly' : 'Held in space';
+}
+setRotation(state.autoRotate);
+rotateToggle.addEventListener('click', () => setRotation(!state.autoRotate));
+
+function setViewMode(mode) {
+  if (mode === state.viewMode) return;
+  if (mode !== 'free' && state.viewMode === 'free') state.wasAutoRotate = state.autoRotate;
+  state.viewMode = mode;
+  const center = new THREE.Vector3(field.position.x, 0, 0);
+  const distance = 10;
+  const targets = {
+    free: { position: defaultCamera.clone(), up: defaultCameraUp.clone(), target: new THREE.Vector3() },
+    x: { position: center.clone().add(new THREE.Vector3(distance, 0, 0)), up: new THREE.Vector3(0, 1, 0), target: center },
+    y: { position: center.clone().add(new THREE.Vector3(0, distance, 0)), up: new THREE.Vector3(0, 0, -1), target: center },
+    z: { position: center.clone().add(new THREE.Vector3(0, 0, distance)), up: new THREE.Vector3(0, 1, 0), target: center },
+  };
+  if (mode !== 'free') {
+    setRotation(false);
+    field.rotation.set(0, 0, 0);
+  }
+  controls.enableRotate = mode === 'free';
+  rotateToggle.disabled = mode !== 'free';
+  cameraTransition = {
+    started: performance.now(),
+    duration: 720,
+    fromPosition: camera.position.clone(),
+    fromUp: camera.up.clone(),
+    fromTarget: controls.target.clone(),
+    ...targets[mode],
+  };
+  document.querySelectorAll('[data-view]').forEach((button) => {
+    const active = button.dataset.view === mode;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  });
+  const status = mode === 'free' ? 'DRAG TO ORBIT · SCROLL TO ZOOM' : `LOOKING ALONG ${mode.toUpperCase()} · ${mode === 'x' ? 'YZ' : mode === 'y' ? 'XZ' : 'XY'} PLANE`;
+  document.getElementById('view-status').textContent = status;
+  motionState.textContent = mode === 'free' ? (state.autoRotate ? 'Flowing slowly' : 'Held in space') : 'Projection locked';
+  if (mode === 'free') setRotation(state.wasAutoRotate);
+}
+document.querySelectorAll('[data-view]').forEach((button) => button.addEventListener('click', () => setViewMode(button.dataset.view)));
+
+document.getElementById('reset-view').addEventListener('click', () => {
+  if (state.viewMode !== 'free') setViewMode('free');
+  else {
+    camera.position.copy(defaultCamera);
+    camera.up.copy(defaultCameraUp);
+    controls.target.set(0, 0, 0);
+    field.rotation.set(0, 0, 0);
+    controls.update();
+  }
+});
+
+document.getElementById('collapse-panel').addEventListener('click', (event) => {
+  const panel = document.getElementById('control-panel');
+  panel.classList.toggle('collapsed');
+  event.currentTarget.setAttribute('aria-expanded', String(!panel.classList.contains('collapsed')));
+});
+
+let lastTime = performance.now();
+function animate(now) {
+  requestAnimationFrame(animate);
+  const delta = Math.min((now - lastTime) / 1000, 0.05);
+  lastTime = now;
+  if (cameraTransition) {
+    const progress = Math.min((now - cameraTransition.started) / cameraTransition.duration, 1);
+    const eased = 1 - Math.pow(1 - progress, 3);
+    camera.position.lerpVectors(cameraTransition.fromPosition, cameraTransition.position, eased);
+    camera.up.lerpVectors(cameraTransition.fromUp, cameraTransition.up, eased).normalize();
+    controls.target.lerpVectors(cameraTransition.fromTarget, cameraTransition.target, eased);
+    if (progress === 1) cameraTransition = null;
+  }
+  if (state.autoRotate) {
+    const velocity = 0.025 + state.speed * 0.0018;
+    field.rotation.y += delta * velocity;
+    field.rotation.x += delta * velocity * 0.18;
+  }
+  stars.rotation.y -= delta * 0.002;
+  if (sculpture && halo) {
+    const pulse = state.soundOn ? (Math.sin(now * 0.0024) + 1) * 0.5 : 0.25;
+    sculpture.material.emissiveIntensity = 1.2 + pulse * 0.28;
+    halo.material.opacity = 0.045 + pulse * 0.025;
+  }
+  controls.update();
+  composer.render();
+}
+
+function onResize() {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+  bloom.setSize(innerWidth, innerHeight);
+  field.position.x = innerWidth > 900 ? 0.75 : 0;
+}
+window.addEventListener('resize', onResize);
+
+refresh();
+requestAnimationFrame(animate);

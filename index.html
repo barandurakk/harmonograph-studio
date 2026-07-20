@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#050508" />
+    <meta name="description" content="A three-dimensional musical harmonograph." />
+    <title>Harmonic Field — 3D Harmonograph</title>
+  </head>
+  <body>
+    <main id="app">
+      <canvas id="scene" aria-label="Interactive three-dimensional harmonograph"></canvas>
+
+      <header class="masthead">
+        <a class="brand" href="#" aria-label="Harmonic Field home">
+          <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span>HARMONIC FIELD</span>
+        </a>
+        <div class="masthead-meta">
+          <span>THREE–TONE STUDY</span>
+          <span class="live-pill"><i></i> LIVE</span>
+        </div>
+      </header>
+
+      <section class="hero-copy" aria-labelledby="hero-title">
+        <p class="eyebrow">CHORD  /  SPACE  /  TIME</p>
+        <h1 id="hero-title">See the chord<br />from every side.</h1>
+        <p class="hero-sub">Three notes. Three axes. One continuous gesture.</p>
+      </section>
+
+      <section class="sound-surface" aria-label="Sound controls">
+        <div class="sound-heading">
+          <div>
+            <p class="kicker">SOUND FIELD</p>
+            <span class="sound-description">Warm harmonic drone</span>
+          </div>
+          <button class="sound-master" id="sound-toggle" type="button" role="switch" aria-checked="false" aria-label="Toggle sound">
+            <span class="sound-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+            <b id="sound-state">MUTED</b>
+          </button>
+        </div>
+        <div class="voice-row voice-x">
+          <span class="voice-axis">X</span>
+          <span class="voice-note" id="voice-note-x">Root</span>
+          <button class="voice-toggle active" data-voice="0" type="button" role="switch" aria-checked="true" aria-label="Toggle X voice"><i></i></button>
+        </div>
+        <div class="voice-row voice-y">
+          <span class="voice-axis">Y</span>
+          <span class="voice-note" id="voice-note-y">Major 3rd</span>
+          <button class="voice-toggle active" data-voice="1" type="button" role="switch" aria-checked="true" aria-label="Toggle Y voice"><i></i></button>
+        </div>
+        <div class="voice-row voice-z">
+          <span class="voice-axis">Z</span>
+          <span class="voice-note" id="voice-note-z">Fifth</span>
+          <button class="voice-toggle active" data-voice="2" type="button" role="switch" aria-checked="true" aria-label="Toggle Z voice"><i></i></button>
+        </div>
+        <label class="sound-level" for="volume"><span>LEVEL <b id="volume-value">−5 dB</b></span><input id="volume" type="range" min="0" max="100" step="1" value="58" /></label>
+      </section>
+
+      <aside class="control-panel" id="control-panel" aria-label="Harmonograph controls">
+        <div class="panel-heading">
+          <div>
+            <p class="kicker">CURRENT VOICING</p>
+            <h2 id="chord-name">Root · Major 3rd · Fifth</h2>
+          </div>
+          <button class="icon-button" id="collapse-panel" type="button" aria-label="Collapse controls" aria-expanded="true">
+            <span></span><span></span>
+          </button>
+        </div>
+
+        <div class="panel-body">
+          <div class="ratio-readout" aria-live="polite">
+            <span id="ratio-readout">1 : 5/4 : 3/2</span>
+            <span>frequency ratio</span>
+          </div>
+
+          <div class="section-label"><span>MAP THE NOTES</span><span>AXIS</span></div>
+          <div class="axis-control axis-x">
+            <label for="note-x"><b>X</b><span>horizontal</span></label>
+            <select id="note-x" aria-label="Note mapped to X axis"></select>
+          </div>
+          <div class="axis-control axis-y">
+            <label for="note-y"><b>Y</b><span>vertical</span></label>
+            <select id="note-y" aria-label="Note mapped to Y axis"></select>
+          </div>
+          <div class="axis-control axis-z">
+            <label for="note-z"><b>Z</b><span>depth</span></label>
+            <select id="note-z" aria-label="Note mapped to Z axis"></select>
+          </div>
+
+          <div class="preset-row" aria-label="Voicing presets">
+            <button data-preset="minor" type="button">MINOR</button>
+            <button data-preset="major" class="active" type="button">MAJOR</button>
+            <button data-preset="dominant" type="button">DOM 7</button>
+            <button data-preset="open" type="button">OPEN</button>
+          </div>
+
+          <div class="rule"></div>
+
+          <div class="section-label"><span>FORM</span><span>HARMONIC CONTOUR</span></div>
+          <label class="range-control" for="trace">
+            <span>Trace length</span>
+            <input id="trace" type="range" min="3" max="16" step="1" value="8" />
+            <output id="trace-value">8×</output>
+          </label>
+          <label class="range-control" for="texture">
+            <span>Voice texture</span>
+            <input id="texture" type="range" min="0" max="100" step="1" value="32" />
+            <output id="texture-value">32%</output>
+          </label>
+          <label class="range-control" for="breath">
+            <span>Breath</span>
+            <input id="breath" type="range" min="0" max="100" step="1" value="24" />
+            <output id="breath-value">24%</output>
+          </label>
+
+          <div class="rule"></div>
+
+          <div class="motion-row">
+            <div>
+              <span class="section-label solo">AUTO ROTATE</span>
+              <span class="motion-state" id="motion-state">Flowing slowly</span>
+            </div>
+            <button class="toggle active" id="rotate-toggle" type="button" role="switch" aria-checked="true" aria-label="Toggle automatic rotation"><i></i></button>
+          </div>
+          <label class="range-control speed" for="speed">
+            <span>Speed</span>
+            <input id="speed" type="range" min="0" max="100" step="1" value="24" />
+          </label>
+          <button class="reset-button" id="reset-view" type="button"><span>↗</span> RESET VIEW</button>
+        </div>
+      </aside>
+
+      <div class="axis-key" aria-hidden="true">
+        <span><i class="x"></i>X</span><span><i class="y"></i>Y</span><span><i class="z"></i>Z</span>
+      </div>
+
+      <nav class="view-dock" aria-label="Camera projection">
+        <span class="view-label">PROJECTION</span>
+        <div class="view-options">
+          <button class="active" data-view="free" type="button" aria-pressed="true">FREE</button>
+          <button data-view="x" type="button" aria-pressed="false">X</button>
+          <button data-view="y" type="button" aria-pressed="false">Y</button>
+          <button data-view="z" type="button" aria-pressed="false">Z</button>
+        </div>
+        <span class="view-status" id="view-status">DRAG TO ORBIT · SCROLL TO ZOOM</span>
+      </nav>
+
+      <footer>
+        <span>PURE RATIOS / CONTINUOUS TIME</span>
+        <span id="equation">x(t) = sin(t) · y(t) = sin(5/4t + φ) · z(t) = sin(3/2t + ψ)</span>
+      </footer>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
