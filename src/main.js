@@ -24,6 +24,8 @@ const NOTES = {
 const JOURNEYS = {
   gravity: {
     label: 'GRAVITY',
+    note: 'Upper tensions fold inward toward a clear major center.',
+    stageLabels: ['TENSION', 'COLOR', 'HOME'],
     stages: [
       ['major7', 'ninth', 'fourth'],
       ['major7', 'major3', 'fifth'],
@@ -32,6 +34,8 @@ const JOURNEYS = {
   },
   suspended: {
     label: 'SUSPENDED',
+    note: 'The third is withheld, then revealed through suspended color.',
+    stageLabels: ['SUS 4', 'SUS 2', 'MAJOR'],
     stages: [
       ['root', 'fourth', 'fifth'],
       ['root', 'ninth', 'fifth'],
@@ -40,10 +44,62 @@ const JOURNEYS = {
   },
   shadow: {
     label: 'SHADOW',
+    note: 'A dark flat-nine loosens into minor, then opens into major.',
+    stageLabels: ['FLAT 9', 'MINOR', 'MAJOR'],
     stages: [
       ['root', 'flat9', 'fifth'],
       ['root', 'minor3', 'fifth'],
       ['root', 'major3', 'fifth'],
+    ],
+  },
+  backdoor: {
+    label: 'BACKDOOR',
+    note: 'Minor subdominant slips through flat-VII into a luminous major-nine.',
+    stageLabels: ['IV MIN', 'FLAT VII', 'I MAJ9'],
+    stages: [
+      ['fourth', 'flat6', 'minor3'],
+      ['ninth', 'flat6', 'fifth'],
+      ['major3', 'major7', 'ninth'],
+    ],
+  },
+  altered: {
+    label: 'ALTERED',
+    note: 'A rootless V7 flat-nine pivots through its tritone substitute to I6.',
+    stageLabels: ['V7 FLAT9', 'SUB V', 'I SIX'],
+    stages: [
+      ['major7', 'fourth', 'flat6'],
+      ['fourth', 'major7', 'flat9'],
+      ['root', 'major3', 'thirteenth'],
+    ],
+  },
+  quartal: {
+    label: 'FOURTHS',
+    note: 'Parallel fourth stacks trade tonal gravity for open modal space.',
+    stageLabels: ['C F B♭', 'D G C', 'E A D'],
+    stages: [
+      ['root', 'fourth', 'dom7'],
+      ['ninth', 'fifth', 'root'],
+      ['major3', 'thirteenth', 'ninth'],
+    ],
+  },
+  coltrane: {
+    label: 'THIRDS',
+    note: 'One augmented cell rotates across the axes: equal thirds, changing perspective.',
+    stageLabels: ['C AXIS', 'E AXIS', 'A♭ AXIS'],
+    stages: [
+      ['root', 'major3', 'flat6'],
+      ['major3', 'flat6', 'root'],
+      ['flat6', 'root', 'major3'],
+    ],
+  },
+  constant: {
+    label: 'CONSTANT',
+    note: 'The same major-seven shape planes through distant chromatic centers.',
+    stageLabels: ['C MAJ7', 'E♭ MAJ7', 'G♭ MAJ7'],
+    stages: [
+      ['root', 'major3', 'major7'],
+      ['minor3', 'fifth', 'ninth'],
+      ['tritone', 'dom7', 'fourth'],
     ],
   },
 };
@@ -377,6 +433,7 @@ function clearJourneySelection() {
   state.journey = null;
   state.journeyStage = null;
   document.getElementById('journey-name').textContent = 'CUSTOM';
+  document.getElementById('journey-note').textContent = 'Your selected notes are mapped to X, Y, and Z in the order played.';
   document.querySelectorAll('[data-journey], [data-stage]').forEach((button) => {
     button.classList.remove('active');
     button.setAttribute('aria-pressed', 'false');
@@ -413,11 +470,13 @@ function toggleKeyboardNote(noteKey, keyElement) {
 
 function applyJourneyStage(journeyKey, stageIndex) {
   wakeSoundFromInstrument();
+  const journey = JOURNEYS[journeyKey];
   state.journey = journeyKey;
   state.journeyStage = stageIndex;
-  state.notes = [...JOURNEYS[journeyKey].stages[stageIndex]];
+  state.notes = [...journey.stages[stageIndex]];
   state.selectionOrder = [0, 1, 2];
-  document.getElementById('journey-name').textContent = JOURNEYS[journeyKey].label;
+  document.getElementById('journey-name').textContent = journey.label;
+  document.getElementById('journey-note').textContent = journey.note;
   document.querySelectorAll('[data-journey]').forEach((button) => {
     const active = button.dataset.journey === journeyKey;
     button.classList.toggle('active', active);
@@ -425,6 +484,9 @@ function applyJourneyStage(journeyKey, stageIndex) {
   });
   document.querySelectorAll('[data-stage]').forEach((button) => {
     const active = Number(button.dataset.stage) === stageIndex;
+    const label = journey.stageLabels[Number(button.dataset.stage)];
+    button.querySelector('span').textContent = label;
+    button.setAttribute('aria-label', `${button.querySelector('b').textContent} ${label}`);
     button.classList.toggle('active', active);
     button.setAttribute('aria-pressed', String(active));
   });
