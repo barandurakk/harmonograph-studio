@@ -103,16 +103,22 @@
             <input id="trace" type="range" min="3" max="16" step="1" value="8" />
             <output id="trace-value">8×</output>
           </label>
-          <label class="range-control" for="texture">
-            <span>Voice texture</span>
-            <input id="texture" type="range" min="0" max="100" step="1" value="32" />
-            <output id="texture-value">32%</output>
-          </label>
           <label class="range-control" for="breath">
             <span>Breath</span>
             <input id="breath" type="range" min="0" max="100" step="1" value="24" />
             <output id="breath-value">24%</output>
           </label>
+          <label class="range-control" for="flow">
+            <span>Light flow</span>
+            <input id="flow" type="range" min="0" max="100" step="1" value="46" />
+            <output id="flow-value">46%</output>
+          </label>
+          <div class="palette-row" aria-label="Color palettes">
+            <span>PALETTE</span>
+            <button class="active" data-palette="aurora" type="button" aria-pressed="true">AURORA</button>
+            <button data-palette="solar" type="button" aria-pressed="false">SOLAR</button>
+            <button data-palette="nocturne" type="button" aria-pressed="false">NIGHT</button>
+          </div>
 
           <div class="rule"></div>
 

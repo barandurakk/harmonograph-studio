@@ -20,7 +20,7 @@ pnpm build
 - Map root, minor/major third, fifth, dominant seventh, ninth, flat ninth, or thirteenth to any of the X/Y/Z axes.
 - Clear any axis to reduce the form from 3D to 2D or 1D; at least one axis always remains active.
 - Start from the minor, major, dominant, or open-voicing presets.
-- Shape the curve with an understandable trace length, voice-texture harmonics, and a slow breathing contour.
+- Shape the curve with trace length, animated breath, flowing shader light, and selectable color palettes.
 - Pause/resume automatic rotation and set its speed.
 - Lock the camera to X, Y, or Z for exact 2D projections, then return to free orbit.
 - Unmute a soft Web Audio synth whose three voices follow the same pure note ratios; each axis voice can also be muted independently.

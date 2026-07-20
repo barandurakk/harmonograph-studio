@@ -24,11 +24,18 @@ const PRESETS = {
   open: ['root', 'fifth', 'thirteenth'],
 };
 
+const PALETTES = {
+  aurora: ['#ff765f', '#63eadc', '#9b86ff'],
+  solar: ['#ff4d1f', '#ffd166', '#ff3f91'],
+  nocturne: ['#325dff', '#a855f7', '#22d3ee'],
+};
+
 const state = {
   notes: [...PRESETS.major],
   trace: 8,
-  texture: 32,
   breath: 24,
+  flow: 46,
+  palette: 'aurora',
   autoRotate: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
   speed: 24,
   viewMode: 'free',
@@ -108,92 +115,118 @@ const stars = new THREE.Points(starGeometry, new THREE.PointsMaterial({ color: 0
 scene.add(stars);
 
 let sculpture;
-let halo;
-let trailPoints;
+let activeCurve;
+let energyNodes = [];
 let cameraTransition = null;
 let audioContext = null;
 let masterGain = null;
 let synthVoices = [];
 
 class HarmonicCurve extends THREE.Curve {
-  constructor(frequencies, trace, phases, texture, breath) {
+  constructor(frequencies, trace, phases) {
     super();
     this.frequencies = frequencies;
     this.trace = trace;
     this.phases = phases;
-    this.texture = texture / 100;
-    this.breath = breath / 100;
   }
   getPoint(u, target = new THREE.Vector3()) {
     const t = u * Math.PI * 2 * this.trace;
-    const breathing = 1 + this.breath * (0.1 * Math.sin(t * 0.12 + 0.6) + 0.045 * Math.sin(t * 0.31));
-    const envelope = (1 - 0.025 * u) * breathing;
     const signal = (axis) => {
       const frequency = this.frequencies[axis];
       if (frequency === 0) return 0;
       const phase = this.phases[axis];
-      const fundamental = Math.sin(frequency * t + phase);
-      const vocalRipple = this.texture * (
-        0.09 * Math.sin(frequency * 3 * t + phase * 0.7 + axis * 1.3) +
-        0.035 * Math.sin((frequency * 7 + 0.11) * t - phase * 0.35)
-      );
-      return (fundamental + vocalRipple) / (1 + this.texture * 0.11);
+      return Math.sin(frequency * t + phase);
     };
-    return target.set(signal(0), signal(1), signal(2)).multiplyScalar(2.15 * envelope);
+    return target.set(signal(0), signal(1), signal(2)).multiplyScalar(2.15);
   }
 }
 
+const tubeVertexShader = `
+  varying vec2 vUv;
+  varying vec3 vNormalView;
+  varying vec3 vViewDirection;
+  void main() {
+    vUv = uv;
+    vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
+    vNormalView = normalize(normalMatrix * normal);
+    vViewDirection = normalize(-viewPosition.xyz);
+    gl_Position = projectionMatrix * viewPosition;
+  }
+`;
+
+const tubeFragmentShader = `
+  uniform float uTime;
+  uniform float uFlow;
+  uniform vec3 uColorA;
+  uniform vec3 uColorB;
+  uniform vec3 uColorC;
+  varying vec2 vUv;
+  varying vec3 vNormalView;
+  varying vec3 vViewDirection;
+
+  void main() {
+    float phase = vUv.x * 12.56637 - uTime * uFlow * 0.75;
+    float blendA = 0.5 + 0.5 * sin(phase);
+    float blendB = 0.5 + 0.5 * sin(phase + 2.0944);
+    vec3 spectral = mix(uColorA, uColorB, smoothstep(0.12, 0.88, blendA));
+    spectral = mix(spectral, uColorC, smoothstep(0.5, 0.98, blendB) * 0.72);
+
+    float movingBand = pow(0.5 + 0.5 * sin(vUv.x * 150.0 - uTime * uFlow * 5.2), 14.0);
+    float slowWash = 0.5 + 0.5 * sin(vUv.x * 31.0 + uTime * uFlow * 0.7);
+    float facing = abs(dot(normalize(vNormalView), normalize(vViewDirection)));
+    float edgeSoftness = smoothstep(0.04, 0.32, facing);
+    float light = 0.48 + slowWash * 0.22 + movingBand * (0.7 + uFlow * 0.55);
+    vec3 color = spectral * light * (0.72 + 0.28 * edgeSoftness);
+    gl_FragColor = vec4(color, 1.0);
+  }
+`;
+
 function buildSculpture() {
   if (sculpture) {
-    field.remove(sculpture, halo, trailPoints);
+    field.remove(sculpture);
     sculpture.geometry.dispose();
     sculpture.material.dispose();
-    halo.geometry.dispose();
-    halo.material.dispose();
-    trailPoints.geometry.dispose();
-    trailPoints.material.dispose();
+    energyNodes.forEach((node) => {
+      field.remove(node);
+      node.geometry.dispose();
+      node.material.dispose();
+    });
+    energyNodes = [];
   }
 
   const frequencies = state.notes.map((key) => NOTES[key].ratio);
   const phases = [0, Math.PI * 0.5, Math.PI * 0.25];
-  const curve = new HarmonicCurve(frequencies, state.trace, phases, state.texture, state.breath);
-  const segments = Math.min(2200, state.trace * 145 + state.texture * 2);
-  const geometry = new THREE.TubeGeometry(curve, segments, 0.023, 6, false);
-
-  const colors = [];
-  const c1 = new THREE.Color(0xff7c46);
-  const c2 = new THREE.Color(0x62e6dc);
-  const c3 = new THREE.Color(0xa185ff);
-  for (let i = 0; i <= segments; i++) {
-    const u = i / segments;
-    let color;
-    if (u < 0.5) color = c1.clone().lerp(c2, u * 2);
-    else color = c2.clone().lerp(c3, (u - 0.5) * 2);
-    for (let j = 0; j <= 6; j++) colors.push(color.r, color.g, color.b);
-  }
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-
-  const material = new THREE.MeshPhysicalMaterial({
-    vertexColors: true,
-    roughness: 0.18,
-    metalness: 0.18,
-    emissive: 0x151126,
-    emissiveIntensity: 1.25,
-    clearcoat: 1,
-    clearcoatRoughness: 0.16,
+  activeCurve = new HarmonicCurve(frequencies, state.trace, phases);
+  const segments = Math.min(2200, state.trace * 170);
+  const closesCleanly = activeCurve.getPoint(0).distanceTo(activeCurve.getPoint(1)) < 0.002;
+  const geometry = new THREE.TubeGeometry(activeCurve, segments, 0.0185, 12, closesCleanly);
+  const palette = PALETTES[state.palette];
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uFlow: { value: state.flow / 100 },
+      uColorA: { value: new THREE.Color(palette[0]) },
+      uColorB: { value: new THREE.Color(palette[1]) },
+      uColorC: { value: new THREE.Color(palette[2]) },
+    },
+    vertexShader: tubeVertexShader,
+    fragmentShader: tubeFragmentShader,
+    depthTest: true,
+    depthWrite: true,
+    toneMapped: false,
   });
   sculpture = new THREE.Mesh(geometry, material);
   field.add(sculpture);
 
-  halo = new THREE.Mesh(
-    new THREE.TubeGeometry(curve, segments, 0.055, 5, false),
-    new THREE.MeshBasicMaterial({ color: 0xb78cff, transparent: true, opacity: 0.055, blending: THREE.AdditiveBlending, depthWrite: false })
-  );
-  field.add(halo);
-
-  const pointGeometry = new THREE.BufferGeometry().setFromPoints(Array.from({ length: 260 }, (_, i) => curve.getPoint(i / 259)));
-  trailPoints = new THREE.Points(pointGeometry, new THREE.PointsMaterial({ color: 0xffffff, size: 0.025, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false }));
-  field.add(trailPoints);
+  energyNodes = palette.map((color, index) => {
+    const node = new THREE.Mesh(
+      new THREE.SphereGeometry(0.038, 16, 12),
+      new THREE.MeshBasicMaterial({ color, toneMapped: false })
+    );
+    node.userData.offset = index / 3;
+    field.add(node);
+    return node;
+  });
 }
 
 function createImpulse(context, duration = 2.4, decay = 3.2) {
@@ -239,7 +272,7 @@ function ensureAudio() {
     const baseGain = audioContext.createGain();
     baseGain.gain.value = 0.82;
     const overtoneGain = audioContext.createGain();
-    overtoneGain.gain.value = 0.06 + (state.texture / 100) * 0.16;
+    overtoneGain.gain.value = 0.11;
     const base = audioContext.createOscillator();
     base.type = 'sine';
     const overtone = audioContext.createOscillator();
@@ -339,8 +372,8 @@ function bindRange(id, key, outputId, suffix, rebuild = false) {
   });
 }
 bindRange('trace', 'trace', 'trace-value', '×', true);
-bindRange('texture', 'texture', 'texture-value', '%', true);
 bindRange('breath', 'breath', 'breath-value', '%', true);
+bindRange('flow', 'flow', 'flow-value', '%', false);
 bindRange('speed', 'speed', null, '', false);
 bindRange('volume', 'volume', null, '', false);
 const volumeToDb = (value) => -24 + value * 0.33;
@@ -349,16 +382,7 @@ function updateVolumeReadout() {
   const db = volumeToDb(state.volume);
   document.getElementById('volume-value').textContent = `${db >= 0 ? '+' : '−'}${Math.abs(Math.round(db))} dB`;
 }
-function updateSynthTexture() {
-  if (!audioContext) return;
-  const now = audioContext.currentTime;
-  synthVoices.forEach((voice, axis) => {
-    voice.overtoneGain.gain.setTargetAtTime(0.06 + (state.texture / 100) * 0.16, now, 0.08);
-    voice.filter.frequency.setTargetAtTime(720 + state.texture * 8 + axis * 120, now, 0.08);
-  });
-}
 updateVolumeReadout();
-document.getElementById('texture').addEventListener('input', updateSynthTexture);
 document.getElementById('volume').addEventListener('input', () => {
   updateVolumeReadout();
   if (!audioContext || !masterGain || !state.soundOn) return;
@@ -441,6 +465,23 @@ function setViewMode(mode) {
 }
 document.querySelectorAll('[data-view]').forEach((button) => button.addEventListener('click', () => setViewMode(button.dataset.view)));
 
+document.querySelectorAll('[data-palette]').forEach((button) => {
+  button.addEventListener('click', () => {
+    state.palette = button.dataset.palette;
+    document.querySelectorAll('[data-palette]').forEach((item) => {
+      const active = item === button;
+      item.classList.toggle('active', active);
+      item.setAttribute('aria-pressed', String(active));
+    });
+    if (!sculpture) return;
+    const palette = PALETTES[state.palette];
+    sculpture.material.uniforms.uColorA.value.set(palette[0]);
+    sculpture.material.uniforms.uColorB.value.set(palette[1]);
+    sculpture.material.uniforms.uColorC.value.set(palette[2]);
+    energyNodes.forEach((node, index) => node.material.color.set(palette[index]));
+  });
+});
+
 document.getElementById('reset-view').addEventListener('click', () => {
   if (state.viewMode !== 'free') setViewMode('free');
   else {
@@ -477,10 +518,20 @@ function animate(now) {
     field.rotation.x += delta * velocity * 0.18;
   }
   stars.rotation.y -= delta * 0.002;
-  if (sculpture && halo) {
-    const pulse = state.soundOn ? (Math.sin(now * 0.0024) + 1) * 0.5 : 0.25;
-    sculpture.material.emissiveIntensity = 1.2 + pulse * 0.28;
-    halo.material.opacity = 0.045 + pulse * 0.025;
+  if (sculpture && activeCurve) {
+    sculpture.material.uniforms.uTime.value = now / 1000;
+    sculpture.material.uniforms.uFlow.value = state.flow / 100;
+    const breathAmount = (state.breath / 100) * (state.soundOn ? 0.028 : 0.018);
+    const breathingScale = 1 + Math.sin(now * 0.00115) * breathAmount;
+    sculpture.scale.setScalar(breathingScale);
+    const travelSpeed = 0.012 + (state.flow / 100) * 0.045;
+    energyNodes.forEach((node, index) => {
+      const progress = (now * 0.001 * travelSpeed + node.userData.offset) % 1;
+      activeCurve.getPoint(progress, node.position);
+      node.position.multiplyScalar(breathingScale);
+      const shimmer = 0.82 + 0.35 * Math.sin(now * 0.004 + index * 2.1);
+      node.scale.setScalar(shimmer * breathingScale);
+    });
   }
   controls.update();
   composer.render();
