@@ -82,14 +82,14 @@ const JOURNEYS = {
       ['major3', 'thirteenth', 'ninth'],
     ],
   },
-  coltrane: {
-    label: 'THIRDS',
-    note: 'One augmented cell rotates across the axes: equal thirds, changing perspective.',
-    stageLabels: ['C AXIS', 'E AXIS', 'A♭ AXIS'],
+  twofiveone: {
+    label: 'II–V–I',
+    note: 'Rootless jazz voicings resolve by common tones and quiet stepwise motion.',
+    stageLabels: ['II MIN9', 'V 13', 'I MAJ9'],
     stages: [
-      ['root', 'major3', 'flat6'],
-      ['major3', 'flat6', 'root'],
-      ['flat6', 'root', 'major3'],
+      ['fourth', 'root', 'major3'],
+      ['fourth', 'major7', 'major3'],
+      ['major3', 'major7', 'ninth'],
     ],
   },
   constant: {
