@@ -52,14 +52,14 @@ const JOURNEYS = {
       ['root', 'major3', 'fifth'],
     ],
   },
-  backdoor: {
-    label: 'BACKDOOR',
-    note: 'Minor subdominant slips through flat-VII into a luminous major-nine.',
-    stageLabels: ['IV MIN', 'FLAT VII', 'I MAJ9'],
+  plagal: {
+    label: 'PLAGAL',
+    note: 'F minor opens through D diminished, then both upper voices fall into C major.',
+    stageLabels: ['F MIN', 'D DIM / F', 'C / E'],
     stages: [
-      ['fourth', 'flat6', 'minor3'],
-      ['ninth', 'flat6', 'fifth'],
-      ['major3', 'major7', 'ninth'],
+      ['fourth', 'flat6', 'root'],
+      ['fourth', 'flat6', 'ninth'],
+      ['major3', 'fifth', 'root'],
     ],
   },
   altered: {
@@ -84,22 +84,22 @@ const JOURNEYS = {
   },
   twofiveone: {
     label: 'II–V–I',
-    note: 'Rootless jazz voicings resolve by common tones and quiet stepwise motion.',
-    stageLabels: ['II MIN9', 'V 13', 'I MAJ9'],
+    note: 'Explicit D minor, G dominant, and C major shells make the cadence speak clearly.',
+    stageLabels: ['II MIN7', 'V DOM7', 'I MAJ7'],
     stages: [
-      ['fourth', 'root', 'major3'],
-      ['fourth', 'major7', 'major3'],
-      ['major3', 'major7', 'ninth'],
+      ['ninth', 'fourth', 'root'],
+      ['fifth', 'major7', 'fourth'],
+      ['root', 'major3', 'major7'],
     ],
   },
-  constant: {
-    label: 'CONSTANT',
-    note: 'The same major-seven shape planes through distant chromatic centers.',
-    stageLabels: ['C MAJ7', 'E♭ MAJ7', 'G♭ MAJ7'],
+  cadence: {
+    label: 'CADENCE',
+    note: 'F minor over C tightens into a G7 flat-nine shell before resolving home.',
+    stageLabels: ['F MIN / C', 'V7 FLAT9', 'C MAJOR'],
     stages: [
-      ['root', 'major3', 'major7'],
-      ['minor3', 'fifth', 'ninth'],
-      ['tritone', 'dom7', 'fourth'],
+      ['root', 'fourth', 'flat6'],
+      ['major7', 'fourth', 'flat6'],
+      ['root', 'major3', 'fifth'],
     ],
   },
 };
