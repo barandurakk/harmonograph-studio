@@ -84,12 +84,17 @@ const JOURNEYS = {
   },
   twofiveone: {
     label: 'II–V–I',
-    note: 'Explicit D minor, G dominant, and C major shells make the cadence speak clearly.',
-    stageLabels: ['II MIN7', 'V DOM7', 'I MAJ7'],
+    note: 'Root-position bass motion and lifted sevenths make D minor, G7, and C major speak clearly.',
+    stageLabels: ['II MIN7', 'V DOM7', 'I MAJOR'],
     stages: [
       ['ninth', 'fourth', 'root'],
       ['fifth', 'major7', 'fourth'],
-      ['root', 'major3', 'major7'],
+      ['root', 'major3', 'fifth'],
+    ],
+    audioOctaves: [
+      [0, 0, 1],
+      [0, 0, 1],
+      [0, 0, 0],
     ],
   },
   cadence: {
@@ -129,6 +134,7 @@ const state = {
   wasAutoRotate: true,
   soundOn: false,
   voicesOn: [true, true, true],
+  voiceOctaves: [0, 0, 0],
   volume: 58,
 };
 
@@ -394,11 +400,11 @@ function ensureAudio() {
   updateSynthFrequencies(true);
 }
 
-function updateSynthFrequencies(immediate = false) {
+function updateSynthFrequencies(immediate = false, articulate = false) {
   if (!audioContext || synthVoices.length === 0) return;
   const now = audioContext.currentTime;
   state.notes.forEach((noteKey, axis) => {
-    const frequency = 130.8128 * NOTES[noteKey].ratio;
+    const frequency = 130.8128 * NOTES[noteKey].ratio * (2 ** state.voiceOctaves[axis]);
     const voice = synthVoices[axis];
     const audible = NOTES[noteKey].ratio > 0 && state.voicesOn[axis];
     const enteringFromSilence = voice.noteKey === 'off' && noteKey !== 'off';
@@ -406,10 +412,24 @@ function updateSynthFrequencies(immediate = false) {
       voice.base.frequency.setValueAtTime(frequency, now);
       voice.overtone.frequency.setValueAtTime(frequency * 2, now);
     } else if (frequency > 0) {
-      voice.base.frequency.setTargetAtTime(frequency, now, 0.12);
-      voice.overtone.frequency.setTargetAtTime(frequency * 2, now, 0.12);
+      const glide = articulate ? 0.035 : 0.12;
+      voice.base.frequency.setTargetAtTime(frequency, now, glide);
+      voice.overtone.frequency.setTargetAtTime(frequency * 2, now, glide);
     }
-    voice.gain.gain.setTargetAtTime(audible ? VOICE_GAIN : 0, now, enteringFromSilence ? 0.16 : 0.08);
+    const targetGain = audible ? VOICE_GAIN : 0;
+    if (articulate && audible) {
+      const restingCutoff = 820 + axis * 160;
+      voice.gain.gain.cancelScheduledValues(now);
+      voice.gain.gain.setValueAtTime(Math.min(voice.gain.gain.value, VOICE_GAIN * 0.72), now);
+      voice.gain.gain.linearRampToValueAtTime(VOICE_GAIN * 1.12, now + 0.055);
+      voice.gain.gain.setTargetAtTime(VOICE_GAIN, now + 0.07, 0.1);
+      voice.filter.frequency.cancelScheduledValues(now);
+      voice.filter.frequency.setValueAtTime(restingCutoff * 0.72, now);
+      voice.filter.frequency.exponentialRampToValueAtTime(restingCutoff * 1.55, now + 0.045);
+      voice.filter.frequency.exponentialRampToValueAtTime(restingCutoff, now + 0.32);
+    } else {
+      voice.gain.gain.setTargetAtTime(targetGain, now, enteringFromSilence ? 0.16 : 0.08);
+    }
     voice.noteKey = noteKey;
   });
 }
@@ -452,6 +472,7 @@ function strikeKey(key) {
 
 function toggleKeyboardNote(noteKey, keyElement) {
   wakeSoundFromInstrument();
+  state.voiceOctaves = [0, 0, 0];
   const existingAxis = state.notes.indexOf(noteKey);
   if (existingAxis >= 0) {
     state.notes[existingAxis] = 'off';
@@ -474,6 +495,7 @@ function applyJourneyStage(journeyKey, stageIndex) {
   state.journey = journeyKey;
   state.journeyStage = stageIndex;
   state.notes = [...journey.stages[stageIndex]];
+  state.voiceOctaves = [...(journey.audioOctaves?.[stageIndex] || [0, 0, 0])];
   state.selectionOrder = [0, 1, 2];
   document.getElementById('journey-name').textContent = journey.label;
   document.getElementById('journey-note').textContent = journey.note;
@@ -490,7 +512,7 @@ function applyJourneyStage(journeyKey, stageIndex) {
     button.classList.toggle('active', active);
     button.setAttribute('aria-pressed', String(active));
   });
-  refresh();
+  refresh(true);
 }
 
 function updateReadouts() {
@@ -511,10 +533,10 @@ function updateReadouts() {
   updateKeyboard();
 }
 
-function refresh() {
+function refresh(articulate = false) {
   updateReadouts();
   buildSculpture();
-  updateSynthFrequencies();
+  updateSynthFrequencies(false, articulate);
 }
 
 document.querySelectorAll('[data-note]').forEach((key) => key.addEventListener('click', () => toggleKeyboardNote(key.dataset.note, key)));
