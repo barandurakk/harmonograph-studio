@@ -157,10 +157,10 @@ h1 { margin: 0; font-weight: 300; font-size: clamp(34px, 3.3vw, 55px); letter-sp
 .axis-control select { width: 100%; height: 28px; padding: 0 25px 0 9px; border: 1px solid rgba(255,255,255,.1); border-radius: 2px; outline: 0; background: #141419; font: 400 10px "DM Mono", monospace; appearance: none; background-image: linear-gradient(45deg,transparent 50%,#777 50%),linear-gradient(135deg,#777 50%,transparent 50%); background-position: calc(100% - 12px) 11px,calc(100% - 8px) 11px; background-size: 4px 4px; background-repeat: no-repeat; cursor: pointer; }
 .axis-control select:focus { border-color: rgba(255,255,255,.35); }
 
-.journey-row { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid rgba(255,255,255,.1); }
+.journey-row { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid rgba(255,255,255,.1); }
 .journey-row button { height: 27px; padding: 0; border: 0; border-right: 1px solid rgba(255,255,255,.09); border-bottom: 1px solid rgba(255,255,255,.09); background: transparent; color: #686871; font: 400 6.5px "DM Mono", monospace; letter-spacing: .035em; cursor: pointer; }
-.journey-row button:nth-child(4n) { border-right: 0; }
-.journey-row button:nth-last-child(-n + 4) { border-bottom: 0; }
+.journey-row button:nth-child(3n) { border-right: 0; }
+.journey-row button:nth-last-child(-n + 3) { border-bottom: 0; }
 .journey-row button:hover { color: #ddd9d2; }
 .journey-row button.active { color: #f4f0e8; background: rgba(255,255,255,.09); }
 .stage-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-top: 7px; }

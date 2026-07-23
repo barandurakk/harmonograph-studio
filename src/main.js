@@ -107,6 +107,33 @@ const JOURNEYS = {
       ['root', 'major3', 'fifth'],
     ],
   },
+  tattoo: {
+    label: 'TATTOO',
+    note: 'One-period harmonic glyphs: 10:12:15 → 4:5:7 → 4:5:6 · orthographic three-quarter view.',
+    stageLabels: ['II MINOR', 'V DOM7', 'I MAJOR'],
+    stages: [
+      ['ninth', 'fourth', 'thirteenth'],
+      ['fifth', 'major7', 'fourth'],
+      ['root', 'major3', 'fifth'],
+    ],
+    audioOctaves: [
+      [0, 0, 0],
+      [0, 0, 1],
+      [0, 0, 0],
+    ],
+    visualRatios: [
+      [10, 12, 15],
+      [4, 5, 7],
+      [4, 5, 6],
+    ],
+    visualRatioLabels: [
+      ['10', '12', '15'],
+      ['4', '5', '7'],
+      ['4', '5', '6'],
+    ],
+    trace: 1,
+    tattooMode: true,
+  },
 };
 
 const PALETTES = {
@@ -135,6 +162,10 @@ const state = {
   soundOn: false,
   voicesOn: [true, true, true],
   voiceOctaves: [0, 0, 0],
+  visualRatios: null,
+  visualRatioLabels: null,
+  journeyTrace: null,
+  tattooMode: false,
   volume: 58,
 };
 
@@ -144,7 +175,9 @@ const canvas = document.querySelector('#scene');
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0x050507, 0.055);
 
-const camera = new THREE.PerspectiveCamera(34, innerWidth / innerHeight, 0.1, 100);
+const perspectiveCamera = new THREE.PerspectiveCamera(34, innerWidth / innerHeight, 0.1, 100);
+const tattooCamera = new THREE.OrthographicCamera(-4, 4, 4, -4, 0.1, 100);
+let camera = perspectiveCamera;
 const defaultCamera = new THREE.Vector3(5.8, 3.5, 7.8);
 camera.position.copy(defaultCamera);
 const defaultCameraUp = new THREE.Vector3(0, 1, 0);
@@ -158,7 +191,8 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 
 const composer = new EffectComposer(renderer);
-composer.addPass(new RenderPass(scene, camera));
+const renderPass = new RenderPass(scene, camera);
+composer.addPass(renderPass);
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.72, 0.62, 0.25);
 composer.addPass(bloom);
 
@@ -213,6 +247,7 @@ let energyNodes = [];
 let retiringSculptures = [];
 let revealStarted = 0;
 let cameraTransition = null;
+let tattooPresentationBackup = null;
 let audioContext = null;
 let masterGain = null;
 let synthVoices = [];
@@ -297,14 +332,15 @@ function buildSculpture() {
     sculpture = null;
   }
 
-  const frequencies = state.notes.map((key) => NOTES[key].ratio);
+  const frequencies = state.visualRatios || state.notes.map((key) => NOTES[key].ratio);
   if (frequencies.every((frequency) => frequency === 0)) {
     activeCurve = null;
     return;
   }
   const phases = [0, Math.PI * 0.5, Math.PI * 0.25];
-  activeCurve = new HarmonicCurve(frequencies, state.trace, phases);
-  const segments = Math.min(2200, state.trace * 170);
+  const curveTrace = state.journeyTrace ?? state.trace;
+  activeCurve = new HarmonicCurve(frequencies, curveTrace, phases);
+  const segments = Math.min(2200, Math.max(curveTrace * 170, Math.max(...frequencies) * 64));
   const closesCleanly = activeCurve.getPoint(0).distanceTo(activeCurve.getPoint(1)) < 0.002;
   const geometry = new THREE.TubeGeometry(activeCurve, segments, 0.0185, 12, closesCleanly);
   const palette = PALETTES[state.palette] || PALETTES.aurora;
@@ -334,6 +370,7 @@ function buildSculpture() {
       new THREE.MeshBasicMaterial({ color, toneMapped: false })
     );
     node.userData.offset = index / 3;
+    node.visible = !state.tattooMode;
     field.add(node);
     return node;
   });
@@ -472,7 +509,11 @@ function strikeKey(key) {
 
 function toggleKeyboardNote(noteKey, keyElement) {
   wakeSoundFromInstrument();
+  if (state.tattooMode) setTattooPresentation(false);
   state.voiceOctaves = [0, 0, 0];
+  state.visualRatios = null;
+  state.visualRatioLabels = null;
+  state.journeyTrace = null;
   const existingAxis = state.notes.indexOf(noteKey);
   if (existingAxis >= 0) {
     state.notes[existingAxis] = 'off';
@@ -492,10 +533,15 @@ function toggleKeyboardNote(noteKey, keyElement) {
 function applyJourneyStage(journeyKey, stageIndex) {
   wakeSoundFromInstrument();
   const journey = JOURNEYS[journeyKey];
+  if (journey.tattooMode) setTattooPresentation(true);
+  else if (state.tattooMode) setTattooPresentation(false);
   state.journey = journeyKey;
   state.journeyStage = stageIndex;
   state.notes = [...journey.stages[stageIndex]];
   state.voiceOctaves = [...(journey.audioOctaves?.[stageIndex] || [0, 0, 0])];
+  state.visualRatios = journey.visualRatios ? [...journey.visualRatios[stageIndex]] : null;
+  state.visualRatioLabels = journey.visualRatioLabels ? [...journey.visualRatioLabels[stageIndex]] : null;
+  state.journeyTrace = journey.trace ?? null;
   state.selectionOrder = [0, 1, 2];
   document.getElementById('journey-name').textContent = journey.label;
   document.getElementById('journey-note').textContent = journey.note;
@@ -520,8 +566,9 @@ function updateReadouts() {
   const sounding = selected.filter((note) => note.ratio > 0);
   const voicingName = sounding.length ? sounding.map((n) => n.short).join(' · ') : 'No notes';
   document.getElementById('chord-name').textContent = `${voicingName} · ${sounding.length}D`;
-  document.getElementById('ratio-readout').textContent = selected.map((n) => n.fraction).join(' : ');
-  const terms = selected.map((note, axis) => note.ratio === 0 ? `${['x', 'y', 'z'][axis]}(t) = 0` : `${['x', 'y', 'z'][axis]}(t) = sin(${note.fraction}t${axis === 1 ? ' + φ' : axis === 2 ? ' + ψ' : ''})`);
+  const ratioLabels = state.visualRatioLabels || selected.map((note) => note.fraction);
+  document.getElementById('ratio-readout').textContent = ratioLabels.join(' : ');
+  const terms = selected.map((note, axis) => note.ratio === 0 ? `${['x', 'y', 'z'][axis]}(t) = 0` : `${['x', 'y', 'z'][axis]}(t) = sin(${ratioLabels[axis]}t${axis === 1 ? ' + φ' : axis === 2 ? ' + ψ' : ''})`);
   document.getElementById('equation').textContent = terms.join(' · ');
   selected.forEach((note, axis) => {
     document.getElementById(['voice-note-x', 'voice-note-y', 'voice-note-z'][axis]).textContent = note.short;
@@ -616,6 +663,116 @@ function setRotation(active) {
 setRotation(state.autoRotate);
 rotateToggle.addEventListener('click', () => setRotation(!state.autoRotate));
 
+function viewStatusForMode(mode) {
+  if (mode === 'free') return 'DRAG TO ORBIT · SCROLL TO ZOOM';
+  return `LOOKING ALONG ${mode.toUpperCase()} · ${mode === 'x' ? 'YZ' : mode === 'y' ? 'XZ' : 'XY'} PLANE`;
+}
+
+function updateTattooCamera() {
+  const viewHeight = 6.4;
+  const aspect = innerWidth / innerHeight;
+  tattooCamera.left = -(viewHeight * aspect) / 2;
+  tattooCamera.right = (viewHeight * aspect) / 2;
+  tattooCamera.top = viewHeight / 2;
+  tattooCamera.bottom = -viewHeight / 2;
+  tattooCamera.zoom = 1;
+  const center = new THREE.Vector3(field.position.x, 0, 0);
+  const direction = new THREE.Vector3(1, 0.8, 1.2).normalize();
+  tattooCamera.position.copy(center).addScaledVector(direction, 10);
+  tattooCamera.up.set(0, 1, 0);
+  tattooCamera.lookAt(center);
+  tattooCamera.updateProjectionMatrix();
+}
+
+function setTattooPresentation(active) {
+  if (active === state.tattooMode) return;
+  const traceInput = document.getElementById('trace');
+  const breathInput = document.getElementById('breath');
+  if (active) {
+    tattooPresentationBackup = {
+      position: perspectiveCamera.position.clone(),
+      up: perspectiveCamera.up.clone(),
+      target: controls.target.clone(),
+      fieldRotation: field.rotation.clone(),
+      viewMode: state.viewMode,
+      autoRotate: state.autoRotate,
+      wasAutoRotate: state.wasAutoRotate,
+    };
+    state.tattooMode = true;
+    state.viewMode = 'tattoo';
+    state.autoRotate = false;
+    cameraTransition = null;
+    field.rotation.set(0, 0, 0);
+    camera = tattooCamera;
+    updateTattooCamera();
+    renderPass.camera = camera;
+    controls.object = camera;
+    controls.target.set(field.position.x, 0, 0);
+    controls.enableRotate = false;
+    controls.enableZoom = true;
+    controls.update();
+    cage.visible = false;
+    energyNodes.forEach((node) => { node.visible = false; });
+    rotateToggle.disabled = true;
+    rotateToggle.classList.remove('active');
+    rotateToggle.setAttribute('aria-checked', 'false');
+    document.querySelectorAll('[data-view]').forEach((button) => {
+      button.classList.remove('active');
+      button.setAttribute('aria-pressed', 'false');
+    });
+    document.getElementById('view-status').textContent = 'TATTOO · ORTHOGRAPHIC 3/4 · CAMERA LOCKED';
+    motionState.textContent = 'Tattoo projection locked';
+    traceInput.disabled = true;
+    breathInput.disabled = true;
+    document.getElementById('trace-value').textContent = '1×';
+    document.getElementById('breath-value').textContent = '0%';
+    return;
+  }
+
+  const backup = tattooPresentationBackup;
+  state.tattooMode = false;
+  camera = perspectiveCamera;
+  renderPass.camera = camera;
+  controls.object = camera;
+  if (backup) {
+    camera.position.copy(backup.position);
+    camera.up.copy(backup.up);
+    controls.target.copy(backup.target);
+    field.rotation.copy(backup.fieldRotation);
+    state.viewMode = backup.viewMode;
+    state.autoRotate = backup.autoRotate;
+    state.wasAutoRotate = backup.wasAutoRotate;
+  } else {
+    camera.position.copy(defaultCamera);
+    camera.up.copy(defaultCameraUp);
+    controls.target.set(0, 0, 0);
+    field.rotation.set(0, 0, 0);
+    state.viewMode = 'free';
+  }
+  controls.enableRotate = state.viewMode === 'free';
+  controls.enableZoom = true;
+  controls.update();
+  cage.visible = true;
+  energyNodes.forEach((node) => { node.visible = true; });
+  rotateToggle.disabled = state.viewMode !== 'free';
+  rotateToggle.classList.toggle('active', state.autoRotate);
+  rotateToggle.setAttribute('aria-checked', String(state.autoRotate));
+  document.querySelectorAll('[data-view]').forEach((button) => {
+    const selected = button.dataset.view === state.viewMode;
+    button.classList.toggle('active', selected);
+    button.setAttribute('aria-pressed', String(selected));
+  });
+  document.getElementById('view-status').textContent = viewStatusForMode(state.viewMode);
+  motionState.textContent = state.viewMode === 'free'
+    ? (state.autoRotate ? 'Flowing slowly' : 'Held in space')
+    : 'Projection locked';
+  traceInput.disabled = false;
+  breathInput.disabled = false;
+  document.getElementById('trace-value').textContent = `${state.trace}×`;
+  document.getElementById('breath-value').textContent = `${state.breath}%`;
+  tattooPresentationBackup = null;
+}
+
 function setViewMode(mode) {
   if (mode === state.viewMode) return;
   if (mode !== 'free' && state.viewMode === 'free') state.wasAutoRotate = state.autoRotate;
@@ -647,12 +804,14 @@ function setViewMode(mode) {
     button.classList.toggle('active', active);
     button.setAttribute('aria-pressed', String(active));
   });
-  const status = mode === 'free' ? 'DRAG TO ORBIT · SCROLL TO ZOOM' : `LOOKING ALONG ${mode.toUpperCase()} · ${mode === 'x' ? 'YZ' : mode === 'y' ? 'XZ' : 'XY'} PLANE`;
-  document.getElementById('view-status').textContent = status;
+  document.getElementById('view-status').textContent = viewStatusForMode(mode);
   motionState.textContent = mode === 'free' ? (state.autoRotate ? 'Flowing slowly' : 'Held in space') : 'Projection locked';
   if (mode === 'free') setRotation(state.wasAutoRotate);
 }
-document.querySelectorAll('[data-view]').forEach((button) => button.addEventListener('click', () => setViewMode(button.dataset.view)));
+document.querySelectorAll('[data-view]').forEach((button) => button.addEventListener('click', () => {
+  if (state.tattooMode) setTattooPresentation(false);
+  setViewMode(button.dataset.view);
+}));
 
 document.querySelectorAll('[data-palette]').forEach((button) => {
   button.addEventListener('click', () => {
@@ -691,6 +850,7 @@ function updatePalette(now) {
 }
 
 document.getElementById('reset-view').addEventListener('click', () => {
+  if (state.tattooMode) setTattooPresentation(false);
   if (state.viewMode !== 'free') setViewMode('free');
   else {
     camera.position.copy(defaultCamera);
@@ -743,7 +903,7 @@ function animate(now) {
     sculpture.material.uniforms.uFlow.value = state.flow / 100;
     const revealProgress = Math.min((now - revealStarted) / 920, 1);
     sculpture.material.uniforms.uReveal.value = 1 - Math.pow(1 - revealProgress, 3);
-    const breathAmount = (state.breath / 100) * (state.soundOn ? 0.028 : 0.018);
+    const breathAmount = state.tattooMode ? 0 : (state.breath / 100) * (state.soundOn ? 0.028 : 0.018);
     const breathingScale = 1 + Math.sin(now * 0.00115) * breathAmount;
     sculpture.scale.setScalar(breathingScale);
     const travelSpeed = 0.012 + (state.flow / 100) * 0.045;
@@ -760,13 +920,18 @@ function animate(now) {
 }
 
 function onResize() {
-  camera.aspect = innerWidth / innerHeight;
-  camera.updateProjectionMatrix();
+  perspectiveCamera.aspect = innerWidth / innerHeight;
+  perspectiveCamera.updateProjectionMatrix();
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setSize(innerWidth, innerHeight);
   composer.setSize(innerWidth, innerHeight);
   bloom.setSize(innerWidth, innerHeight);
   field.position.x = innerWidth > 900 ? 0.75 : 0;
+  if (state.tattooMode) {
+    updateTattooCamera();
+    controls.target.set(field.position.x, 0, 0);
+    controls.update();
+  }
 }
 window.addEventListener('resize', onResize);
 
