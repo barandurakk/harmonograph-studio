@@ -21,7 +21,7 @@ pnpm build
 - Clear selected keys to reduce the form from 3D to 2D, 1D, or the empty state.
 - Play a fixed-C chromatic octave keyboard: selected keys fill X/Y/Z, toggling a key clears it, and a fourth note replaces the oldest voice.
 - Move through nine researched harmonic journeys spanning suspended harmony, clear ii–V–I and minor-plagal cadences, altered harmony, quartal voicings, and common-tone dominant resolution.
-- Enter the Tattoo journey to compare one-period `10:12:15`, `4:5:7`, and `4:5:6` glyphs with an automatic locked orthographic three-quarter camera.
+- Enter the Tattoo journey to compare one-period `5:6:10`, `4:5:7`, and `4:5:8` visual shells with stage-specific phases and an automatic locked orthographic camera.
 - Start from the minor, major, dominant, or open-voicing presets.
 - Shape the curve with trace length, animated breath, flowing shader light, and selectable color palettes.
 - Leave the palette on Auto to slowly crossfade Aurora → Solar → Night, or choose a fixed palette manually.

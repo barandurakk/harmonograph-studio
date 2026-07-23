@@ -109,7 +109,7 @@ const JOURNEYS = {
   },
   tattoo: {
     label: 'TATTOO',
-    note: 'One-period harmonic glyphs: 10:12:15 → 4:5:7 → 4:5:6 · orthographic three-quarter view.',
+    note: 'Visual shells move from minor identity through broken dominant symmetry into a doubled-tonic home.',
     stageLabels: ['II MINOR', 'V DOM7', 'I MAJOR'],
     stages: [
       ['ninth', 'fourth', 'thirteenth'],
@@ -122,14 +122,19 @@ const JOURNEYS = {
       [0, 0, 0],
     ],
     visualRatios: [
-      [10, 12, 15],
+      [5, 6, 10],
       [4, 5, 7],
-      [4, 5, 6],
+      [4, 5, 8],
     ],
     visualRatioLabels: [
-      ['10', '12', '15'],
+      ['5', '6', '10'],
       ['4', '5', '7'],
-      ['4', '5', '6'],
+      ['4', '5', '8'],
+    ],
+    visualPhases: [
+      [0, Math.PI * 0.5, Math.PI * 0.2],
+      [0, Math.PI * 0.35, Math.PI * 0.72],
+      [0, 0, 0],
     ],
     trace: 1,
     tattooMode: true,
@@ -164,6 +169,7 @@ const state = {
   voiceOctaves: [0, 0, 0],
   visualRatios: null,
   visualRatioLabels: null,
+  visualPhases: null,
   journeyTrace: null,
   tattooMode: false,
   volume: 58,
@@ -337,7 +343,7 @@ function buildSculpture() {
     activeCurve = null;
     return;
   }
-  const phases = [0, Math.PI * 0.5, Math.PI * 0.25];
+  const phases = state.visualPhases || [0, Math.PI * 0.5, Math.PI * 0.25];
   const curveTrace = state.journeyTrace ?? state.trace;
   activeCurve = new HarmonicCurve(frequencies, curveTrace, phases);
   const segments = Math.min(2200, Math.max(curveTrace * 170, Math.max(...frequencies) * 64));
@@ -513,6 +519,7 @@ function toggleKeyboardNote(noteKey, keyElement) {
   state.voiceOctaves = [0, 0, 0];
   state.visualRatios = null;
   state.visualRatioLabels = null;
+  state.visualPhases = null;
   state.journeyTrace = null;
   const existingAxis = state.notes.indexOf(noteKey);
   if (existingAxis >= 0) {
@@ -541,6 +548,7 @@ function applyJourneyStage(journeyKey, stageIndex) {
   state.voiceOctaves = [...(journey.audioOctaves?.[stageIndex] || [0, 0, 0])];
   state.visualRatios = journey.visualRatios ? [...journey.visualRatios[stageIndex]] : null;
   state.visualRatioLabels = journey.visualRatioLabels ? [...journey.visualRatioLabels[stageIndex]] : null;
+  state.visualPhases = journey.visualPhases ? [...journey.visualPhases[stageIndex]] : null;
   state.journeyTrace = journey.trace ?? null;
   state.selectionOrder = [0, 1, 2];
   document.getElementById('journey-name').textContent = journey.label;
@@ -677,7 +685,7 @@ function updateTattooCamera() {
   tattooCamera.bottom = -viewHeight / 2;
   tattooCamera.zoom = 1;
   const center = new THREE.Vector3(field.position.x, 0, 0);
-  const direction = new THREE.Vector3(1, 0.8, 1.2).normalize();
+  const direction = new THREE.Vector3(1, 0, 1.2).normalize();
   tattooCamera.position.copy(center).addScaledVector(direction, 10);
   tattooCamera.up.set(0, 1, 0);
   tattooCamera.lookAt(center);
