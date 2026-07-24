@@ -142,7 +142,10 @@
 
       <section class="keyboard-surface" aria-label="One octave keyboard">
         <div class="keyboard-heading">
-          <span><b>PLAY</b> · FIXED TO C</span>
+          <span id="keyboard-source"><b>PLAY</b> · FIXED TO C</span>
+          <button class="midi-connect" id="midi-connect" type="button" aria-label="Connect a MIDI input">
+            <i aria-hidden="true"></i><span id="midi-status" aria-live="polite">CONNECT MIDI</span>
+          </button>
           <span id="keyboard-count">0 / 3 VOICES</span>
         </div>
         <div class="piano" role="group" aria-label="C chromatic octave">

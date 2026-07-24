@@ -4,6 +4,13 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import './style.css';
+import {
+  INTERVAL_LABELS,
+  INTERVAL_NOTE_KEYS,
+  analyzeHeldNotes,
+  midiNoteToFrequency,
+  parseMidiMessage,
+} from './midi.js';
 
 const NOTES = {
   off: { label: 'Ø — Clear axis', short: 'No signal', ratio: 0, fraction: '—' },
@@ -167,6 +174,10 @@ const state = {
   soundOn: false,
   voicesOn: [true, true, true],
   voiceOctaves: [0, 0, 0],
+  voiceMidiNotes: [null, null, null],
+  inputSource: 'screen',
+  midiConnected: false,
+  midiAnalysis: null,
   visualRatios: null,
   visualRatioLabels: null,
   visualPhases: null,
@@ -257,6 +268,11 @@ let tattooPresentationBackup = null;
 let audioContext = null;
 let masterGain = null;
 let synthVoices = [];
+let midiAccess = null;
+let midiEventTimer = null;
+let midiOrder = 0;
+let midiShouldArticulate = false;
+const midiHeldNotes = new Map();
 let autoPaletteStarted = performance.now();
 const paletteScratch = [new THREE.Color(), new THREE.Color(), new THREE.Color()];
 
@@ -447,10 +463,14 @@ function updateSynthFrequencies(immediate = false, articulate = false) {
   if (!audioContext || synthVoices.length === 0) return;
   const now = audioContext.currentTime;
   state.notes.forEach((noteKey, axis) => {
-    const frequency = 130.8128 * NOTES[noteKey].ratio * (2 ** state.voiceOctaves[axis]);
+    const midiNote = state.voiceMidiNotes[axis];
+    const frequency = midiNote != null
+      ? midiNoteToFrequency(midiNote)
+      : 130.8128 * NOTES[noteKey].ratio * (2 ** state.voiceOctaves[axis]);
     const voice = synthVoices[axis];
     const audible = NOTES[noteKey].ratio > 0 && state.voicesOn[axis];
     const enteringFromSilence = voice.noteKey === 'off' && noteKey !== 'off';
+    const restingCutoff = Math.min(9000, Math.max(820 + axis * 160, frequency * 4.5));
     if (frequency > 0 && (immediate || enteringFromSilence)) {
       voice.base.frequency.setValueAtTime(frequency, now);
       voice.overtone.frequency.setValueAtTime(frequency * 2, now);
@@ -461,7 +481,6 @@ function updateSynthFrequencies(immediate = false, articulate = false) {
     }
     const targetGain = audible ? VOICE_GAIN : 0;
     if (articulate && audible) {
-      const restingCutoff = 820 + axis * 160;
       voice.gain.gain.cancelScheduledValues(now);
       voice.gain.gain.setValueAtTime(Math.min(voice.gain.gain.value, VOICE_GAIN * 0.72), now);
       voice.gain.gain.linearRampToValueAtTime(VOICE_GAIN * 1.12, now + 0.055);
@@ -472,6 +491,7 @@ function updateSynthFrequencies(immediate = false, articulate = false) {
       voice.filter.frequency.exponentialRampToValueAtTime(restingCutoff, now + 0.32);
     } else {
       voice.gain.gain.setTargetAtTime(targetGain, now, enteringFromSilence ? 0.16 : 0.08);
+      if (frequency > 0) voice.filter.frequency.setTargetAtTime(restingCutoff, now, 0.12);
     }
     voice.noteKey = noteKey;
   });
@@ -479,24 +499,48 @@ function updateSynthFrequencies(immediate = false, articulate = false) {
 
 function updateKeyboard() {
   document.querySelectorAll('[data-note]').forEach((key) => {
-    const axis = state.notes.indexOf(key.dataset.note);
+    const pitchClass = INTERVAL_NOTE_KEYS.indexOf(key.dataset.note);
+    const midiSelection = state.inputSource === 'midi'
+      ? state.midiAnalysis?.selected.find((entry) => entry.pitchClass === pitchClass)
+      : null;
+    const axis = state.inputSource === 'midi'
+      ? (midiSelection?.axis ?? -1)
+      : state.notes.indexOf(key.dataset.note);
     const selected = axis >= 0;
+    const degree = key.querySelector('small');
+    if (!degree.dataset.defaultDegree) degree.dataset.defaultDegree = degree.textContent;
+    if (state.inputSource === 'midi' && state.midiAnalysis?.rootPitchClass != null) {
+      const interval = (pitchClass - state.midiAnalysis.rootPitchClass + 12) % 12;
+      degree.textContent = INTERVAL_LABELS[interval];
+    } else {
+      degree.textContent = degree.dataset.defaultDegree;
+    }
     key.classList.toggle('selected', selected);
     key.classList.toggle('axis-x', axis === 0);
     key.classList.toggle('axis-y', axis === 1);
     key.classList.toggle('axis-z', axis === 2);
     key.setAttribute('aria-pressed', String(selected));
     key.querySelector('i').textContent = selected ? ['X', 'Y', 'Z'][axis] : '';
+    key.setAttribute('aria-disabled', String(state.midiConnected));
   });
   const count = state.notes.filter((note) => note !== 'off').length;
-  document.getElementById('keyboard-count').textContent = `${count} / 3 VOICES`;
+  if (state.inputSource === 'midi') {
+    const analysis = state.midiAnalysis;
+    const rootText = analysis?.rootName ? ` · ROOT ${analysis.rootName}` : ' · READY';
+    document.getElementById('keyboard-source').innerHTML = `<b>MIDI</b>${rootText}`;
+    document.getElementById('keyboard-count').textContent = `${analysis?.heldCount ?? 0} HELD · ${count} / 3`;
+  } else {
+    document.getElementById('keyboard-source').innerHTML = '<b>PLAY</b> · FIXED TO C';
+    document.getElementById('keyboard-count').textContent = `${count} / 3 VOICES`;
+  }
+  document.querySelector('.keyboard-surface').classList.toggle('midi-connected', state.midiConnected);
 }
 
-function clearJourneySelection() {
+function clearJourneySelection(name = 'CUSTOM', note = 'Your selected notes are mapped to X, Y, and Z in the order played.') {
   state.journey = null;
   state.journeyStage = null;
-  document.getElementById('journey-name').textContent = 'CUSTOM';
-  document.getElementById('journey-note').textContent = 'Your selected notes are mapped to X, Y, and Z in the order played.';
+  document.getElementById('journey-name').textContent = name;
+  document.getElementById('journey-note').textContent = note;
   document.querySelectorAll('[data-journey], [data-stage]').forEach((button) => {
     button.classList.remove('active');
     button.setAttribute('aria-pressed', 'false');
@@ -514,8 +558,12 @@ function strikeKey(key) {
 }
 
 function toggleKeyboardNote(noteKey, keyElement) {
+  if (state.midiConnected) return;
   wakeSoundFromInstrument();
   if (state.tattooMode) setTattooPresentation(false);
+  state.inputSource = 'screen';
+  state.midiAnalysis = null;
+  state.voiceMidiNotes = [null, null, null];
   state.voiceOctaves = [0, 0, 0];
   state.visualRatios = null;
   state.visualRatioLabels = null;
@@ -538,12 +586,16 @@ function toggleKeyboardNote(noteKey, keyElement) {
 }
 
 function applyJourneyStage(journeyKey, stageIndex) {
+  if (state.midiConnected && midiHeldNotes.size > 0) return;
   wakeSoundFromInstrument();
   const journey = JOURNEYS[journeyKey];
   if (journey.tattooMode) setTattooPresentation(true);
   else if (state.tattooMode) setTattooPresentation(false);
   state.journey = journeyKey;
   state.journeyStage = stageIndex;
+  state.inputSource = 'journey';
+  state.midiAnalysis = null;
+  state.voiceMidiNotes = [null, null, null];
   state.notes = [...journey.stages[stageIndex]];
   state.voiceOctaves = [...(journey.audioOctaves?.[stageIndex] || [0, 0, 0])];
   state.visualRatios = journey.visualRatios ? [...journey.visualRatios[stageIndex]] : null;
@@ -573,13 +625,19 @@ function updateReadouts() {
   const selected = state.notes.map((key) => NOTES[key]);
   const sounding = selected.filter((note) => note.ratio > 0);
   const voicingName = sounding.length ? sounding.map((n) => n.short).join(' · ') : 'No notes';
-  document.getElementById('chord-name').textContent = `${voicingName} · ${sounding.length}D`;
+  const midiChordName = state.midiAnalysis?.selected.length
+    ? state.midiAnalysis.chordName
+    : 'No notes';
+  const displayedName = state.inputSource === 'midi' ? midiChordName : voicingName;
+  document.getElementById('chord-name').textContent = `${displayedName} · ${sounding.length}D`;
   const ratioLabels = state.visualRatioLabels || selected.map((note) => note.fraction);
   document.getElementById('ratio-readout').textContent = ratioLabels.join(' : ');
   const terms = selected.map((note, axis) => note.ratio === 0 ? `${['x', 'y', 'z'][axis]}(t) = 0` : `${['x', 'y', 'z'][axis]}(t) = sin(${ratioLabels[axis]}t${axis === 1 ? ' + φ' : axis === 2 ? ' + ψ' : ''})`);
   document.getElementById('equation').textContent = terms.join(' · ');
   selected.forEach((note, axis) => {
-    document.getElementById(['voice-note-x', 'voice-note-y', 'voice-note-z'][axis]).textContent = note.short;
+    const midiVoice = state.inputSource === 'midi' ? state.midiAnalysis?.selected[axis] : null;
+    const voiceLabel = midiVoice ? `${midiVoice.noteName} · ${note.short}` : note.short;
+    document.getElementById(['voice-note-x', 'voice-note-y', 'voice-note-z'][axis]).textContent = voiceLabel;
     const voiceButton = document.querySelector(`[data-voice="${axis}"]`);
     const available = note.ratio > 0;
     voiceButton.disabled = !available;
@@ -594,7 +652,149 @@ function refresh(articulate = false) {
   updateSynthFrequencies(false, articulate);
 }
 
+const midiConnectButton = document.getElementById('midi-connect');
+const midiStatus = document.getElementById('midi-status');
+
+function setMidiStatus(label, status) {
+  midiStatus.textContent = label;
+  midiConnectButton.dataset.status = status;
+  midiConnectButton.classList.toggle('connected', status === 'connected');
+  midiConnectButton.disabled = status === 'requesting' || status === 'unsupported';
+}
+
+function updateMidiControlAvailability() {
+  const midiIsHeld = state.midiConnected && (midiHeldNotes.size > 0 || midiEventTimer != null);
+  document.querySelectorAll('[data-journey], [data-stage]').forEach((button) => {
+    button.disabled = midiIsHeld;
+  });
+}
+
+function applyMidiAnalysis(analysis, articulate = false) {
+  if (state.tattooMode) setTattooPresentation(false);
+  state.inputSource = 'midi';
+  state.midiAnalysis = analysis;
+  state.notes = analysis.selected.map((entry) => entry.noteKey);
+  state.voiceMidiNotes = analysis.selected.map((entry) => entry.note);
+  while (state.notes.length < 3) state.notes.push('off');
+  while (state.voiceMidiNotes.length < 3) state.voiceMidiNotes.push(null);
+  state.voiceOctaves = [0, 0, 0];
+  state.visualRatios = null;
+  state.visualRatioLabels = null;
+  state.visualPhases = null;
+  state.journeyTrace = null;
+  state.selectionOrder = analysis.selected.map((_, index) => index);
+  const description = analysis.selected.length
+    ? `${analysis.chordName} · chord-aware selection from ${analysis.heldCount} held note${analysis.heldCount === 1 ? '' : 's'}.`
+    : 'Play the connected keyboard to map its harmony across X, Y, and Z.';
+  clearJourneySelection('MIDI', description);
+  updateMidiControlAvailability();
+  refresh(articulate);
+}
+
+function flushMidiNotes() {
+  midiEventTimer = null;
+  const analysis = analyzeHeldNotes([...midiHeldNotes.values()]);
+  applyMidiAnalysis(analysis, midiShouldArticulate);
+  midiShouldArticulate = false;
+}
+
+function scheduleMidiRefresh(articulate) {
+  midiShouldArticulate ||= articulate;
+  if (midiEventTimer) clearTimeout(midiEventTimer);
+  midiEventTimer = setTimeout(flushMidiNotes, 25);
+  updateMidiControlAvailability();
+}
+
+function handleMidiMessage(event, input) {
+  const message = parseMidiMessage(event.data);
+  if (!message) return;
+  const key = `${input.id}:${message.channel}:${message.note}`;
+  if (message.type === 'noteon') {
+    if (!midiHeldNotes.has(key)) {
+      midiHeldNotes.set(key, {
+        inputId: input.id,
+        channel: message.channel,
+        note: message.note,
+        order: midiOrder++,
+      });
+    }
+    wakeSoundFromInstrument();
+    updateMidiControlAvailability();
+    scheduleMidiRefresh(true);
+    return;
+  }
+  midiHeldNotes.delete(key);
+  updateMidiControlAvailability();
+  scheduleMidiRefresh(false);
+}
+
+function connectedMidiInputs() {
+  if (!midiAccess) return [];
+  return [...midiAccess.inputs.values()].filter((input) => input.state !== 'disconnected');
+}
+
+function syncMidiInputs() {
+  const inputs = connectedMidiInputs();
+  const connectedIds = new Set(inputs.map((input) => input.id));
+  inputs.forEach((input) => {
+    input.onmidimessage = (event) => handleMidiMessage(event, input);
+  });
+  let removedHeldNote = false;
+  [...midiHeldNotes.entries()].forEach(([key, entry]) => {
+    if (!connectedIds.has(entry.inputId)) {
+      midiHeldNotes.delete(key);
+      removedHeldNote = true;
+    }
+  });
+
+  const wasConnected = state.midiConnected;
+  state.midiConnected = inputs.length > 0;
+  if (state.midiConnected) {
+    const label = inputs.length === 1 ? (inputs[0].name || 'MIDI READY') : `${inputs.length} MIDI INPUTS`;
+    setMidiStatus(label.toUpperCase(), 'connected');
+    if (!wasConnected) applyMidiAnalysis(analyzeHeldNotes([]));
+    else if (removedHeldNote && state.inputSource === 'midi') flushMidiNotes();
+  } else {
+    setMidiStatus(midiAccess ? 'NO MIDI INPUT' : 'CONNECT MIDI', midiAccess ? 'empty' : 'idle');
+    if (wasConnected || state.inputSource === 'midi') {
+      if (midiEventTimer) clearTimeout(midiEventTimer);
+      midiEventTimer = null;
+      midiHeldNotes.clear();
+      state.inputSource = 'screen';
+      state.midiAnalysis = null;
+      state.voiceMidiNotes = [null, null, null];
+      state.notes = ['off', 'off', 'off'];
+      clearJourneySelection();
+      updateMidiControlAvailability();
+      refresh();
+    } else {
+      updateKeyboard();
+    }
+  }
+}
+
+async function connectMidi() {
+  if (!('requestMIDIAccess' in navigator)) {
+    setMidiStatus('MIDI UNSUPPORTED', 'unsupported');
+    return;
+  }
+  if (midiAccess) {
+    syncMidiInputs();
+    return;
+  }
+  setMidiStatus('REQUESTING…', 'requesting');
+  try {
+    midiAccess = await navigator.requestMIDIAccess({ sysex: false });
+    midiAccess.onstatechange = syncMidiInputs;
+    syncMidiInputs();
+  } catch {
+    setMidiStatus('MIDI DENIED · RETRY', 'denied');
+  }
+}
+
 document.querySelectorAll('[data-note]').forEach((key) => key.addEventListener('click', () => toggleKeyboardNote(key.dataset.note, key)));
+midiConnectButton.addEventListener('click', connectMidi);
+if (!('requestMIDIAccess' in navigator)) setMidiStatus('MIDI UNSUPPORTED', 'unsupported');
 
 document.querySelectorAll('[data-journey]').forEach((button) => {
   button.addEventListener('click', () => applyJourneyStage(button.dataset.journey, 0));

@@ -12,6 +12,7 @@ pnpm dev
 Open the local URL printed by Vite. Create a production bundle with:
 
 ```bash
+pnpm test
 pnpm build
 ```
 
@@ -20,6 +21,8 @@ pnpm build
 - Map root, minor/major third, fifth, dominant seventh, ninth, flat ninth, or thirteenth to any of the X/Y/Z axes.
 - Clear selected keys to reduce the form from 3D to 2D, 1D, or the empty state.
 - Play a fixed-C chromatic octave keyboard: selected keys fill X/Y/Z, toggling a key clears it, and a fourth note replaces the oldest voice.
+- Connect a MIDI keyboard in Chrome or Edge: held notes are grouped into chords, inversions are recognized, and the root plus two defining tones drive X/Y/Z while the synth preserves the controller's real register.
+- Hold any number of MIDI notes across the full 0–127 range; the harmonic selector reduces them to three visual voices and note releases collapse the form back through 2D, 1D, and empty.
 - Move through nine researched harmonic journeys spanning suspended harmony, clear ii–V–I and minor-plagal cadences, altered harmony, quartal voicings, and common-tone dominant resolution.
 - Enter the Tattoo journey to compare one-period `5:6:10`, `4:5:7`, and `4:5:8` visual shells with stage-specific phases and an automatic locked orthographic camera.
 - Start from the minor, major, dominant, or open-voicing presets.
@@ -29,6 +32,8 @@ pnpm build
 - Lock the camera to X, Y, or Z for exact 2D projections, then return to free orbit.
 - Unmute a soft Web Audio synth whose three voices follow the same pure note ratios; each axis voice can also be muted independently.
 - Drag to orbit and scroll/pinch to zoom; **Reset view** restores the original composition.
+
+Web MIDI requires explicit browser permission. Localhost works for development; hosted versions must use HTTPS. Velocity, sustain, pitch bend, aftertouch, CC messages, MIDI output, and SysEx are intentionally ignored.
 
 The default major form uses:
 
