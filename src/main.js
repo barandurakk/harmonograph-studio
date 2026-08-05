@@ -11,6 +11,15 @@ import {
   midiNoteToFrequency,
   parseMidiMessage,
 } from './midi.js';
+import {
+  COMPUTER_NOTE_KEYS,
+  COMPUTER_OCTAVE_KEYS,
+  DEFAULT_COMPUTER_OCTAVE,
+  MAX_COMPUTER_OCTAVE,
+  MIN_COMPUTER_OCTAVE,
+  clampComputerOctave,
+  computerKeyToMidiNote,
+} from './computer-keyboard.js';
 
 const NOTES = {
   off: { label: 'Ø — Clear axis', short: 'No signal', ratio: 0, fraction: '—' },
@@ -177,7 +186,8 @@ const state = {
   voiceMidiNotes: [null, null, null],
   inputSource: 'screen',
   midiConnected: false,
-  midiAnalysis: null,
+  inputAnalysis: null,
+  computerOctave: DEFAULT_COMPUTER_OCTAVE,
   visualRatios: null,
   visualRatioLabels: null,
   visualPhases: null,
@@ -273,6 +283,8 @@ let midiEventTimer = null;
 let midiOrder = 0;
 let midiShouldArticulate = false;
 const midiHeldNotes = new Map();
+let computerNoteOrder = 0;
+const computerHeldNotes = new Map();
 let autoPaletteStarted = performance.now();
 const paletteScratch = [new THREE.Color(), new THREE.Color(), new THREE.Color()];
 
@@ -498,19 +510,24 @@ function updateSynthFrequencies(immediate = false, articulate = false) {
 }
 
 function updateKeyboard() {
+  const heldInput = state.inputSource === 'midi' || state.inputSource === 'computer';
+  const analysis = heldInput ? state.inputAnalysis : null;
+  const heldComputerPitchClasses = new Set(
+    [...computerHeldNotes.values()].map((entry) => entry.note % 12)
+  );
   document.querySelectorAll('[data-note]').forEach((key) => {
     const pitchClass = INTERVAL_NOTE_KEYS.indexOf(key.dataset.note);
-    const midiSelection = state.inputSource === 'midi'
-      ? state.midiAnalysis?.selected.find((entry) => entry.pitchClass === pitchClass)
+    const heldSelection = heldInput
+      ? analysis?.selected.find((entry) => entry.pitchClass === pitchClass)
       : null;
-    const axis = state.inputSource === 'midi'
-      ? (midiSelection?.axis ?? -1)
+    const axis = heldInput
+      ? (heldSelection?.axis ?? -1)
       : state.notes.indexOf(key.dataset.note);
     const selected = axis >= 0;
     const degree = key.querySelector('small');
     if (!degree.dataset.defaultDegree) degree.dataset.defaultDegree = degree.textContent;
-    if (state.inputSource === 'midi' && state.midiAnalysis?.rootPitchClass != null) {
-      const interval = (pitchClass - state.midiAnalysis.rootPitchClass + 12) % 12;
+    if (heldInput && analysis?.rootPitchClass != null) {
+      const interval = (pitchClass - analysis.rootPitchClass + 12) % 12;
       degree.textContent = INTERVAL_LABELS[interval];
     } else {
       degree.textContent = degree.dataset.defaultDegree;
@@ -519,20 +536,26 @@ function updateKeyboard() {
     key.classList.toggle('axis-x', axis === 0);
     key.classList.toggle('axis-y', axis === 1);
     key.classList.toggle('axis-z', axis === 2);
+    key.classList.toggle('computer-held', state.inputSource === 'computer' && heldComputerPitchClasses.has(pitchClass));
     key.setAttribute('aria-pressed', String(selected));
     key.querySelector('i').textContent = selected ? ['X', 'Y', 'Z'][axis] : '';
     key.setAttribute('aria-disabled', String(state.midiConnected));
   });
   const count = state.notes.filter((note) => note !== 'off').length;
   if (state.inputSource === 'midi') {
-    const analysis = state.midiAnalysis;
     const rootText = analysis?.rootName ? ` · ROOT ${analysis.rootName}` : ' · READY';
     document.getElementById('keyboard-source').innerHTML = `<b>MIDI</b>${rootText}`;
     document.getElementById('keyboard-count').textContent = `${analysis?.heldCount ?? 0} HELD · ${count} / 3`;
+  } else if (state.inputSource === 'computer') {
+    document.getElementById('keyboard-source').innerHTML = `<b>MAC KEYS</b> · C${state.computerOctave}`;
+    document.getElementById('keyboard-count').textContent = `${analysis?.heldCount ?? 0} HELD · ${count} / 3`;
   } else {
-    document.getElementById('keyboard-source').innerHTML = '<b>PLAY</b> · FIXED TO C';
+    document.getElementById('keyboard-source').innerHTML = `<b>MAC KEYS</b> · C${state.computerOctave}`;
     document.getElementById('keyboard-count').textContent = `${count} / 3 VOICES`;
   }
+  document.getElementById('keyboard-octave').textContent = `C${state.computerOctave}`;
+  document.getElementById('octave-down').disabled = state.midiConnected || state.computerOctave <= MIN_COMPUTER_OCTAVE;
+  document.getElementById('octave-up').disabled = state.midiConnected || state.computerOctave >= MAX_COMPUTER_OCTAVE;
   document.querySelector('.keyboard-surface').classList.toggle('midi-connected', state.midiConnected);
 }
 
@@ -562,7 +585,7 @@ function toggleKeyboardNote(noteKey, keyElement) {
   wakeSoundFromInstrument();
   if (state.tattooMode) setTattooPresentation(false);
   state.inputSource = 'screen';
-  state.midiAnalysis = null;
+  state.inputAnalysis = null;
   state.voiceMidiNotes = [null, null, null];
   state.voiceOctaves = [0, 0, 0];
   state.visualRatios = null;
@@ -594,7 +617,7 @@ function applyJourneyStage(journeyKey, stageIndex) {
   state.journey = journeyKey;
   state.journeyStage = stageIndex;
   state.inputSource = 'journey';
-  state.midiAnalysis = null;
+  state.inputAnalysis = null;
   state.voiceMidiNotes = [null, null, null];
   state.notes = [...journey.stages[stageIndex]];
   state.voiceOctaves = [...(journey.audioOctaves?.[stageIndex] || [0, 0, 0])];
@@ -625,18 +648,19 @@ function updateReadouts() {
   const selected = state.notes.map((key) => NOTES[key]);
   const sounding = selected.filter((note) => note.ratio > 0);
   const voicingName = sounding.length ? sounding.map((n) => n.short).join(' · ') : 'No notes';
-  const midiChordName = state.midiAnalysis?.selected.length
-    ? state.midiAnalysis.chordName
+  const heldChordName = state.inputAnalysis?.selected.length
+    ? state.inputAnalysis.chordName
     : 'No notes';
-  const displayedName = state.inputSource === 'midi' ? midiChordName : voicingName;
+  const heldInput = state.inputSource === 'midi' || state.inputSource === 'computer';
+  const displayedName = heldInput ? heldChordName : voicingName;
   document.getElementById('chord-name').textContent = `${displayedName} · ${sounding.length}D`;
   const ratioLabels = state.visualRatioLabels || selected.map((note) => note.fraction);
   document.getElementById('ratio-readout').textContent = ratioLabels.join(' : ');
   const terms = selected.map((note, axis) => note.ratio === 0 ? `${['x', 'y', 'z'][axis]}(t) = 0` : `${['x', 'y', 'z'][axis]}(t) = sin(${ratioLabels[axis]}t${axis === 1 ? ' + φ' : axis === 2 ? ' + ψ' : ''})`);
   document.getElementById('equation').textContent = terms.join(' · ');
   selected.forEach((note, axis) => {
-    const midiVoice = state.inputSource === 'midi' ? state.midiAnalysis?.selected[axis] : null;
-    const voiceLabel = midiVoice ? `${midiVoice.noteName} · ${note.short}` : note.short;
+    const heldVoice = heldInput ? state.inputAnalysis?.selected[axis] : null;
+    const voiceLabel = heldVoice ? `${heldVoice.noteName} · ${note.short}` : note.short;
     document.getElementById(['voice-note-x', 'voice-note-y', 'voice-note-z'][axis]).textContent = voiceLabel;
     const voiceButton = document.querySelector(`[data-voice="${axis}"]`);
     const available = note.ratio > 0;
@@ -669,10 +693,10 @@ function updateMidiControlAvailability() {
   });
 }
 
-function applyMidiAnalysis(analysis, articulate = false) {
+function applyHeldNoteAnalysis(source, analysis, articulate = false) {
   if (state.tattooMode) setTattooPresentation(false);
-  state.inputSource = 'midi';
-  state.midiAnalysis = analysis;
+  state.inputSource = source;
+  state.inputAnalysis = analysis;
   state.notes = analysis.selected.map((entry) => entry.noteKey);
   state.voiceMidiNotes = analysis.selected.map((entry) => entry.note);
   while (state.notes.length < 3) state.notes.push('off');
@@ -683,12 +707,19 @@ function applyMidiAnalysis(analysis, articulate = false) {
   state.visualPhases = null;
   state.journeyTrace = null;
   state.selectionOrder = analysis.selected.map((_, index) => index);
+  const sourceName = source === 'midi' ? 'MIDI' : 'MAC KEYS';
   const description = analysis.selected.length
     ? `${analysis.chordName} · chord-aware selection from ${analysis.heldCount} held note${analysis.heldCount === 1 ? '' : 's'}.`
-    : 'Play the connected keyboard to map its harmony across X, Y, and Z.';
-  clearJourneySelection('MIDI', description);
+    : source === 'midi'
+      ? 'Play the connected keyboard to map its harmony across X, Y, and Z.'
+      : 'Use A–J for notes and Z/X to change octaves.';
+  clearJourneySelection(sourceName, description);
   updateMidiControlAvailability();
   refresh(articulate);
+}
+
+function applyMidiAnalysis(analysis, articulate = false) {
+  applyHeldNoteAnalysis('midi', analysis, articulate);
 }
 
 function flushMidiNotes() {
@@ -750,6 +781,7 @@ function syncMidiInputs() {
   const wasConnected = state.midiConnected;
   state.midiConnected = inputs.length > 0;
   if (state.midiConnected) {
+    computerHeldNotes.clear();
     const label = inputs.length === 1 ? (inputs[0].name || 'MIDI READY') : `${inputs.length} MIDI INPUTS`;
     setMidiStatus(label.toUpperCase(), 'connected');
     if (!wasConnected) applyMidiAnalysis(analyzeHeldNotes([]));
@@ -761,7 +793,7 @@ function syncMidiInputs() {
       midiEventTimer = null;
       midiHeldNotes.clear();
       state.inputSource = 'screen';
-      state.midiAnalysis = null;
+      state.inputAnalysis = null;
       state.voiceMidiNotes = [null, null, null];
       state.notes = ['off', 'off', 'off'];
       clearJourneySelection();
@@ -792,8 +824,70 @@ async function connectMidi() {
   }
 }
 
+function isEditableKeyboardTarget(target) {
+  return target instanceof Element
+    && Boolean(target.closest('input, select, textarea, [contenteditable="true"]'));
+}
+
+function setComputerOctave(nextOctave) {
+  const octave = clampComputerOctave(nextOctave);
+  if (octave === state.computerOctave) return;
+  state.computerOctave = octave;
+  updateKeyboard();
+}
+
+function updateComputerHeldNotes(articulate = false) {
+  applyHeldNoteAnalysis('computer', analyzeHeldNotes([...computerHeldNotes.values()]), articulate);
+}
+
+function handleComputerKeyDown(event) {
+  const noteKey = COMPUTER_NOTE_KEYS[event.code];
+  const octaveDelta = COMPUTER_OCTAVE_KEYS[event.code];
+  if (!noteKey && !octaveDelta) return;
+  if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey || isEditableKeyboardTarget(event.target)) return;
+  if (state.midiConnected) return;
+  event.preventDefault();
+
+  if (octaveDelta) {
+    if (!event.repeat) setComputerOctave(state.computerOctave + octaveDelta);
+    return;
+  }
+  if (event.repeat || computerHeldNotes.has(event.code)) return;
+
+  computerHeldNotes.set(event.code, {
+    code: event.code,
+    note: computerKeyToMidiNote(event.code, state.computerOctave),
+    order: computerNoteOrder++,
+  });
+  wakeSoundFromInstrument();
+  const pianoKey = document.querySelector(`[data-note="${noteKey.noteKey}"]`);
+  if (pianoKey) strikeKey(pianoKey);
+  updateComputerHeldNotes(true);
+}
+
+function handleComputerKeyUp(event) {
+  if (!computerHeldNotes.has(event.code)) return;
+  event.preventDefault();
+  computerHeldNotes.delete(event.code);
+  if (!state.midiConnected) updateComputerHeldNotes(false);
+}
+
+function releaseComputerNotes() {
+  if (computerHeldNotes.size === 0) return;
+  computerHeldNotes.clear();
+  if (!state.midiConnected && state.inputSource === 'computer') updateComputerHeldNotes(false);
+}
+
 document.querySelectorAll('[data-note]').forEach((key) => key.addEventListener('click', () => toggleKeyboardNote(key.dataset.note, key)));
 midiConnectButton.addEventListener('click', connectMidi);
+document.getElementById('octave-down').addEventListener('click', () => setComputerOctave(state.computerOctave - 1));
+document.getElementById('octave-up').addEventListener('click', () => setComputerOctave(state.computerOctave + 1));
+window.addEventListener('keydown', handleComputerKeyDown);
+window.addEventListener('keyup', handleComputerKeyUp);
+window.addEventListener('blur', releaseComputerNotes);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) releaseComputerNotes();
+});
 if (!('requestMIDIAccess' in navigator)) setMidiStatus('MIDI UNSUPPORTED', 'unsupported');
 
 document.querySelectorAll('[data-journey]').forEach((button) => {

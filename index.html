@@ -24,8 +24,7 @@
 
       <section class="hero-copy" aria-labelledby="hero-title">
         <p class="eyebrow">CHORD  /  SPACE  /  TIME</p>
-        <h1 id="hero-title">See the chord<br />from every side.</h1>
-        <p class="hero-sub">Three notes. Three axes. One continuous gesture.</p>
+        <h1 id="hero-title">See the<br />Harmony</h1>
       </section>
 
       <section class="sound-surface" aria-label="Sound controls">
@@ -140,27 +139,32 @@
         <span><i class="x"></i>X</span><span><i class="y"></i>Y</span><span><i class="z"></i>Z</span>
       </div>
 
-      <section class="keyboard-surface" aria-label="One octave keyboard">
+      <section class="keyboard-surface" aria-label="Piano with Mac keyboard support">
         <div class="keyboard-heading">
-          <span id="keyboard-source"><b>PLAY</b> · FIXED TO C</span>
+          <span id="keyboard-source"><b>MAC KEYS</b> · C4</span>
+          <div class="octave-control" aria-label="Computer keyboard octave">
+            <button id="octave-down" type="button" aria-label="Octave down, Z key" aria-keyshortcuts="Z"><kbd>Z</kbd><span>−</span></button>
+            <output id="keyboard-octave" aria-live="polite">C4</output>
+            <button id="octave-up" type="button" aria-label="Octave up, X key" aria-keyshortcuts="X"><span>+</span><kbd>X</kbd></button>
+          </div>
           <button class="midi-connect" id="midi-connect" type="button" aria-label="Connect a MIDI input">
             <i aria-hidden="true"></i><span id="midi-status" aria-live="polite">CONNECT MIDI</span>
           </button>
           <span id="keyboard-count">0 / 3 VOICES</span>
         </div>
         <div class="piano" role="group" aria-label="C chromatic octave">
-          <button class="piano-key white" data-note="root" type="button" aria-pressed="false" aria-label="C, root"><b>C</b><small>1</small><i></i></button>
-          <button class="piano-key white" data-note="ninth" type="button" aria-pressed="false" aria-label="D, second"><b>D</b><small>2</small><i></i></button>
-          <button class="piano-key white" data-note="major3" type="button" aria-pressed="false" aria-label="E, major third"><b>E</b><small>3</small><i></i></button>
-          <button class="piano-key white" data-note="fourth" type="button" aria-pressed="false" aria-label="F, fourth"><b>F</b><small>4</small><i></i></button>
-          <button class="piano-key white" data-note="fifth" type="button" aria-pressed="false" aria-label="G, fifth"><b>G</b><small>5</small><i></i></button>
-          <button class="piano-key white" data-note="thirteenth" type="button" aria-pressed="false" aria-label="A, sixth"><b>A</b><small>6</small><i></i></button>
-          <button class="piano-key white" data-note="major7" type="button" aria-pressed="false" aria-label="B, major seventh"><b>B</b><small>7</small><i></i></button>
-          <button class="piano-key black sharp-c" data-note="flat9" type="button" aria-pressed="false" aria-label="C sharp, flat second"><b>C♯</b><small>♭2</small><i></i></button>
-          <button class="piano-key black sharp-d" data-note="minor3" type="button" aria-pressed="false" aria-label="D sharp, minor third"><b>D♯</b><small>♭3</small><i></i></button>
-          <button class="piano-key black sharp-f" data-note="tritone" type="button" aria-pressed="false" aria-label="F sharp, tritone"><b>F♯</b><small>♯4</small><i></i></button>
-          <button class="piano-key black sharp-g" data-note="flat6" type="button" aria-pressed="false" aria-label="G sharp, flat sixth"><b>G♯</b><small>♭6</small><i></i></button>
-          <button class="piano-key black sharp-a" data-note="dom7" type="button" aria-pressed="false" aria-label="A sharp, flat seventh"><b>A♯</b><small>♭7</small><i></i></button>
+          <button class="piano-key white" data-note="root" type="button" aria-pressed="false" aria-label="C, root, A key"><kbd>A</kbd><b>C</b><small>1</small><i></i></button>
+          <button class="piano-key white" data-note="ninth" type="button" aria-pressed="false" aria-label="D, second, S key"><kbd>S</kbd><b>D</b><small>2</small><i></i></button>
+          <button class="piano-key white" data-note="major3" type="button" aria-pressed="false" aria-label="E, major third, D key"><kbd>D</kbd><b>E</b><small>3</small><i></i></button>
+          <button class="piano-key white" data-note="fourth" type="button" aria-pressed="false" aria-label="F, fourth, F key"><kbd>F</kbd><b>F</b><small>4</small><i></i></button>
+          <button class="piano-key white" data-note="fifth" type="button" aria-pressed="false" aria-label="G, fifth, G key"><kbd>G</kbd><b>G</b><small>5</small><i></i></button>
+          <button class="piano-key white" data-note="thirteenth" type="button" aria-pressed="false" aria-label="A, sixth, H key"><kbd>H</kbd><b>A</b><small>6</small><i></i></button>
+          <button class="piano-key white" data-note="major7" type="button" aria-pressed="false" aria-label="B, major seventh, J key"><kbd>J</kbd><b>B</b><small>7</small><i></i></button>
+          <button class="piano-key black sharp-c" data-note="flat9" type="button" aria-pressed="false" aria-label="C sharp, flat second, W key"><kbd>W</kbd><b>C♯</b><small>♭2</small><i></i></button>
+          <button class="piano-key black sharp-d" data-note="minor3" type="button" aria-pressed="false" aria-label="D sharp, minor third, E key"><kbd>E</kbd><b>D♯</b><small>♭3</small><i></i></button>
+          <button class="piano-key black sharp-f" data-note="tritone" type="button" aria-pressed="false" aria-label="F sharp, tritone, T key"><kbd>T</kbd><b>F♯</b><small>♯4</small><i></i></button>
+          <button class="piano-key black sharp-g" data-note="flat6" type="button" aria-pressed="false" aria-label="G sharp, flat sixth, Y key"><kbd>Y</kbd><b>G♯</b><small>♭6</small><i></i></button>
+          <button class="piano-key black sharp-a" data-note="dom7" type="button" aria-pressed="false" aria-label="A sharp, flat seventh, U key"><kbd>U</kbd><b>A♯</b><small>♭7</small><i></i></button>
         </div>
       </section>
 
@@ -176,7 +180,6 @@
       </nav>
 
       <footer>
-        <span>PURE RATIOS / CONTINUOUS TIME</span>
         <span id="equation">x(t) = 0 · y(t) = 0 · z(t) = 0</span>
       </footer>
     </main>
